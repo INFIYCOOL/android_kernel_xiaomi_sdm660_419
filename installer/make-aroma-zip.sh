@@ -4,6 +4,10 @@
 #
 #   installer/make-aroma-zip.sh -i out/arch/arm64/boot/Image.gz-dtb \
 #       -o kernel-aroma.zip -n "SanKernel BakaSU+SUSFS v1.1" [-b base.zip]
+#       [-d "whyred" -D "Redmi Note 5 Pro (Whyred)"]
+#
+# -d switches the device gate and the AnyKernel device list to the given
+# codename(s); without it the zip stays Tulip-only.
 #
 # The Aroma binary, theme, fonts and the aarch32 fdtput come from San-Kernel's
 # public Veil Tulip release (pinned by sha256 below), so no binary blobs live
@@ -15,11 +19,12 @@ BASE_URL="https://github.com/user-why-red/san_kernel_releases/releases/download/
 BASE_SHA256="95bfe4ec1406d43ae099e8d75017eb6cc938636f9f99a83e420c038e18ccd99e"
 
 here=$(cd "$(dirname "$0")" && pwd)
-img="" out="" name="" ver="" base=""
-while getopts "i:o:n:v:b:" o; do
+img="" out="" name="" ver="" base="" dev="" devname=""
+while getopts "i:o:n:v:b:d:D:" o; do
   case $o in
     i) img=$OPTARG;; o) out=$OPTARG;; n) name=$OPTARG;; v) ver=$OPTARG;; b) base=$OPTARG;;
-    *) echo "usage: $0 -i Image.gz-dtb -o out.zip -n name [-v version] [-b base.zip]" >&2; exit 2;;
+    d) dev=$OPTARG;; D) devname=$OPTARG;;
+    *) echo "usage: $0 -i Image.gz-dtb -o out.zip -n name [-v version] [-b base.zip] [-d codenames] [-D display-name]" >&2; exit 2;;
   esac
 done
 [ -f "${img:-}" ] && [ -n "${out:-}" ] && [ -n "${name:-}" ] || { echo "need -i (existing file), -o and -n" >&2; exit 2; }
@@ -90,6 +95,44 @@ sed -i \
   -e 's|^\([[:space:]]*setvar("s_zram_s5",[[:space:]]*\)".*|\1"5GB (Above half of RAM may lag)");|' \
   -e 's|^\([[:space:]]*setvar("s_zram_s6",[[:space:]]*\)".*|\1"6GB (Above half of RAM may lag)");|' \
   "$cfg"
+
+if [ -n "$dev" ]; then
+  devname=${devname:-$dev}
+  # Aroma calls resexec("is_tulip.sh"), so keep the file name and swap the gate.
+  cat > "$Z/META-INF/com/google/android/aroma/is_tulip.sh" <<EOF
+#!/sbin/sh
+for p in "ro.product.device" "ro.build.product" "ro.product.vendor.device" "ro.vendor.product.device"; do
+    device="\$(getprop "\$p")"
+    for want in $dev; do
+        [ "\$device" = "\$want" ] && exit 0
+    done
+done
+
+exit 1
+EOF
+  chmod 755 "$Z/META-INF/com/google/android/aroma/is_tulip.sh"
+  sed -i -e "s|^ini_set(\"kernel_device\".*|ini_set(\"kernel_device\",           \"$devname\");|" \
+         -e "s|Redmi Note 6 Pro (Tulip)|$devname|g" "$cfg"
+  python3 - "$Z/anykernel.sh" "$dev" <<'PY'
+import re, sys
+
+path, devs = sys.argv[1], sys.argv[2].split()
+lines = open(path).read().split("\n")
+names = ["device.name%d=%s" % (i + 1, d) for i, d in enumerate(devs)]
+out, placed = [], False
+for line in lines:
+    if re.match(r"^device\.name\d+=", line):
+        if not placed:
+            out.extend(names)
+            placed = True
+        continue
+    out.append(line)
+if not placed:
+    sys.exit("no device.name lines in anykernel.sh")
+open(path, "w").write("\n".join(out))
+PY
+fi
+
 rm -f "$Z"/META-INF/com/google/android/aroma/splash*.png "$Z"/META-INF/com/google/android/aroma/random_num.sh
 grep -q 'splash(' "$cfg" && { echo "splash lines survived" >&2; exit 1; }
 
