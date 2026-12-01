@@ -96,6 +96,7 @@ jobs:
           set -euo pipefail
           make O=out $KARGS -j"$(nproc)" Image.gz-dtb 2>&1 | tee build.log
           ls -l out/arch/arm64/boot/Image.gz-dtb out/vmlinux out/System.map
+          cp out/.config config-logB.txt
 
       - name: Upload evidence
         uses: actions/upload-artifact@v4
@@ -104,7 +105,7 @@ jobs:
           path: |
             out/vmlinux
             out/System.map
-            out/.config
+            config-logB.txt
             build.log
           retention-days: 90
           if-no-files-found: error
