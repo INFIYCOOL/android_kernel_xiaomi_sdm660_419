@@ -1,0 +1,119 @@
+name: log-b-evidence
+
+# Rebuilds the v1.2.0.3 logB configuration (cdd47241d + DYNAMIC_DEBUG,
+# LOG_BUF_SHIFT=22, SUSFS log off) and keeps the link-time evidence as an
+# artifact. A crash address from a pstore log can only be turned into a
+# function name against the vmlinux/System.map of the exact build that ran.
+#
+# This is a diagnostic, not a release: nothing is published.
+
+"on":
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/log-b-evidence.yml"
+
+permissions:
+  contents: read
+
+env:
+  KARGS: >-
+    ARCH=arm64 LLVM=1 LLVM_IAS=1
+    CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm
+    OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip
+    CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+    CLANG_TRIPLE=aarch64-linux-gnu-
+    HOSTCC=gcc HOSTCXX=g++
+
+jobs:
+  log-b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout (with the BakaSU submodule)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Unshallow KernelSU
+        run: |
+          set -euo pipefail
+          if [ "$(git -C KernelSU rev-parse --is-shallow-repository)" = "true" ]; then
+            git -C KernelSU fetch --unshallow --tags
+          fi
+
+      - name: Free disk space and add swap
+        run: |
+          set -euxo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a || true
+          sudo fallocate -l 8G /mnt/kernel.swap
+          sudo chmod 600 /mnt/kernel.swap
+          sudo mkswap /mnt/kernel.swap
+          sudo swapon /mnt/kernel.swap
+          free -h
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev cpio zip zstd lz4 xz-utils \
+            patchelf python3 curl ca-certificates make gcc g++
+
+      - name: Install Neutron clang
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/toolchains/neutron-clang"
+          cd "$HOME/toolchains/neutron-clang"
+          curl -fsSLo antman https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
+          chmod +x antman
+          ./antman -S
+          if ! ./bin/clang --version >/dev/null 2>&1; then
+            ./antman --patch=glibc
+          fi
+          ./bin/clang --version
+          echo "$HOME/toolchains/neutron-clang/bin" >> "$GITHUB_PATH"
+
+      - name: Configure logB
+        run: |
+          set -euo pipefail
+          make O=out $KARGS vendor/tulip-perf_defconfig
+          scripts/config --file out/.config \
+            -e DYNAMIC_DEBUG \
+            --set-val LOG_BUF_SHIFT 22 \
+            -d KSU_SUSFS_ENABLE_LOG \
+            --set-str LOCALVERSION "-San-Unofficial-Perf-log"
+          make O=out $KARGS olddefconfig
+          echo "---- resolved logging options ----"
+          grep -E '^CONFIG_(LOCALVERSION|LOG_BUF_SHIFT|DYNAMIC_DEBUG)=' out/.config
+          grep -E '^# CONFIG_KSU_SUSFS_ENABLE_LOG' out/.config
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          make O=out $KARGS -j"$(nproc)" Image.gz-dtb 2>&1 | tee build.log
+          ls -l out/arch/arm64/boot/Image.gz-dtb out/vmlinux out/System.map
+
+      - name: Upload evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-b-evidence
+          path: |
+            out/vmlinux
+            out/System.map
+            out/.config
+            build.log
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Summary
+        run: |
+          {
+            echo "### logB evidence"
+            echo "- commit: $(git rev-parse --short HEAD)"
+            echo "- vmlinux: $(du -h out/vmlinux | cut -f1)"
+            echo "- artifact: \`log-b-evidence\` (90 days)"
+          } >> "$GITHUB_STEP_SUMMARY"
