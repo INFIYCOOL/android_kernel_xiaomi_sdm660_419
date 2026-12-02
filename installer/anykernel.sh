@@ -159,6 +159,24 @@ set_progress 0.3
 
 # Kernel command line. Every switch is rewritten on each flash, so
 # reflashing with "No" clears an earlier choice.
+#
+# The boot image keeps only 511 characters of command line; anything after that
+# is cut silently (a cut "zram.resiz" is ignored by the kernel). Some ROM boot
+# images are already close to the limit, so first drop an exact duplicate they
+# carry, and refuse to flash if our options still do not fit.
+cmdline_now() {
+  if [ -f "$split_img/cmdline.txt" ]; then
+    cat "$split_img/cmdline.txt"
+  else
+    grep "^cmdline=" $split_img/header | cut -d= -f2-
+  fi
+}
+cmdline_len() { printf '%s' "$(cmdline_now)" | wc -c; }
+if [ "$(cmdline_now | tr ' ' '\n' | grep -c -x 'androidboot.super_partition=system')" -gt 1 ]; then
+  patch_cmdline "androidboot.super_partition=system" ""
+fi
+cmdline_base_len=$(cmdline_len)
+
 if [ "$cpu_oc" -eq 1 ]; then
   ui_print "- CPU is overclocked to 2.2Ghz!"
   patch_cmdline "overclock.cpu" "overclock.cpu=1"
@@ -186,11 +204,16 @@ else
   patch_cmdline "underclock.cpu" ""
 fi
 
+# "zram.resiz" also matches (and clears) a token cut short by an earlier flash
+patch_cmdline "zram.resiz" ""
 if [ "$zram_size" -ne 7 ]; then
   ui_print "- ZRAM is set to $zram_size GB!"
   patch_cmdline "zram.resize" "zram.resize=$zram_size"
-else
-  patch_cmdline "zram.resize" ""
+fi
+
+cmdline_final_len=$(cmdline_len)
+if [ "$cmdline_final_len" -gt 511 ] && [ "$cmdline_base_len" -le 511 ]; then
+  abort "! Kernel command line would be $cmdline_final_len characters, the boot image keeps 511. Flash again with fewer options (nothing was flashed)."
 fi
 sync
 
