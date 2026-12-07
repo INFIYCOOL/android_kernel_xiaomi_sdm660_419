@@ -13,11 +13,12 @@
 #define MAX_LONG_SIZE 24
 /*
  * Userspace is notified from the tick handler at most once per this many
- * jiffies. 5 jiffies (20 ms at HZ=250) woke a kworker and the poller on
- * every busy tick, which showed up as extra idle drain on some ROMs.
- * 25 jiffies = 100 ms. Still writable via def_timer_ms.
+ * jiffies. The stock Qualcomm value is 5 (20 ms at HZ=250), which wakes a
+ * kworker and the poller on every busy tick and showed up as extra idle drain
+ * on some ROMs; the default here is 25 jiffies (100 ms). Still writable at
+ * runtime via def_timer_ms.
  */
-#define DEFAULT_DEF_TIMER_JIFFIES 25
+#define DEFAULT_DEF_TIMER_JIFFIES CONFIG_QCOM_RQ_STATS_DEF_TIMER_JIFFIES
 
 static void def_work_fn(struct work_struct *work)
 {

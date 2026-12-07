@@ -80,6 +80,18 @@ config QCOM_RUN_QUEUE_STATS
         This information is exported to usespace via sysfs entries and userspace
         algorithms uses info and decide when to turn on/off the cpu cores.
 
+config QCOM_RQ_STATS_DEF_TIMER_JIFFIES
+       int "rq_stats userspace notify interval (jiffies)"
+       depends on QCOM_RUN_QUEUE_STATS
+       range 1 250
+       default 25
+       help
+        How many jiffies the run queue stats driver waits between sysfs
+        notifications to userspace. 25 jiffies is 100 ms at HZ=250 and is the
+        default here; the stock Qualcomm value is 5 jiffies (20 ms), which
+        wakes the userspace poller five times more often. The value can still
+        be changed at runtime through the def_timer_ms attribute.
+
 config MSM_QBT_HANDLER
 	bool "Event Handler for QTI Ultrasonic Fingerprint Sensor"
 	help
