@@ -18,6 +18,7 @@ do.cleanup=1
 do.cleanuponabort=0
 device.name1=tulip
 device.name2=twolip
+device.name3=bouquet
 supported.versions=
 supported.patchlevels=
 '; } # end properties
