@@ -6,6 +6,11 @@
 #       -o kernel-aroma.zip -n "SanKernel BakaSU+SUSFS v1.1" [-b base.zip]
 #       [-d "whyred" -D "Redmi Note 5 Pro (Whyred)"]
 #
+# -W <whyred Image.gz-dtb> makes a dual ("bouquet") zip: -i is then the tulip
+# kernel and -W the whyred one. Both are shipped and anykernel.sh picks the
+# right one at flash time from the hardware (see detect_hw there). The device
+# gate accepts tulip, twolip, whyred and bouquet. Do not combine with -d.
+#
 # -d switches the device gate and the AnyKernel device list to the given
 # codename(s); without it the zip is built for tulip/twolip. Every zip also
 # accepts $EXTRA_DEVICES (bouquet) on top of its own codenames.
@@ -20,16 +25,20 @@ BASE_URL="https://github.com/user-why-red/san_kernel_releases/releases/download/
 BASE_SHA256="95bfe4ec1406d43ae099e8d75017eb6cc938636f9f99a83e420c038e18ccd99e"
 
 here=$(cd "$(dirname "$0")" && pwd)
-img="" out="" name="" ver="" base="" dev="" devname=""
-while getopts "i:o:n:v:b:d:D:" o; do
+img="" out="" name="" ver="" base="" dev="" devname="" wimg=""
+while getopts "i:o:n:v:b:d:D:W:" o; do
   case $o in
     i) img=$OPTARG;; o) out=$OPTARG;; n) name=$OPTARG;; v) ver=$OPTARG;; b) base=$OPTARG;;
-    d) dev=$OPTARG;; D) devname=$OPTARG;;
-    *) echo "usage: $0 -i Image.gz-dtb -o out.zip -n name [-v version] [-b base.zip] [-d codenames] [-D display-name]" >&2; exit 2;;
+    d) dev=$OPTARG;; D) devname=$OPTARG;; W) wimg=$OPTARG;;
+    *) echo "usage: $0 -i Image.gz-dtb -o out.zip -n name [-v version] [-b base.zip] [-d codenames] [-D display-name] [-W whyred Image.gz-dtb]" >&2; exit 2;;
   esac
 done
 [ -f "${img:-}" ] && [ -n "${out:-}" ] && [ -n "${name:-}" ] || { echo "need -i (existing file), -o and -n" >&2; exit 2; }
 ver=${ver:-$name}
+if [ -n "$wimg" ]; then
+  [ -f "$wimg" ] || { echo "-W: $wimg is not a file" >&2; exit 2; }
+  [ -z "$dev" ] || { echo "-W and -d cannot be combined" >&2; exit 2; }
+fi
 # these end up inside sed replacement text and Aroma/edify strings
 for v in "$name" "$ver"; do
   case "$v" in *[\"\\\&\|\$\`]*) echo "name/version must not contain \" \\ & | \$ \`" >&2; exit 2;; esac
@@ -62,9 +71,11 @@ chmod 755 "$Z/META-INF/com/google/android/update-binary" "$Z/META-INF/com/google
 # Split Image.gz-dtb into Image.gz + kernel.dtb. gzip stops at its own trailer;
 # whatever follows is the appended DTB, which must be exactly one blob because
 # the fdt patches only touch the first one.
-python3 - "$img" "$Z" <<'PY'
-import sys, zlib, struct
+split_image() {
+python3 - "$1" "$2" <<'PY'
+import sys, zlib, struct, os
 src, dst = sys.argv[1], sys.argv[2]
+os.makedirs(dst, exist_ok=True)
 d = open(src, 'rb').read()
 o = zlib.decompressobj(16 + zlib.MAX_WBITS)
 o.decompress(d)
@@ -77,6 +88,13 @@ if total != len(tail):
 open(dst + '/Image.gz', 'wb').write(d[:len(d) - len(tail)])
 open(dst + '/kernel.dtb', 'wb').write(tail)
 PY
+}
+split_image "$img" "$Z"
+if [ -n "$wimg" ]; then
+  split_image "$wimg" "$Z/whyred"
+  dev="tulip twolip whyred"
+  devname=${devname:-Redmi Note 6 Pro / Note 5 Pro (Tulip + Whyred)}
+fi
 
 # anykernel.sh from this repo
 sed -e "s|@KERNEL_STRING@|$name|" "$here/anykernel.sh" > "$Z/anykernel.sh"

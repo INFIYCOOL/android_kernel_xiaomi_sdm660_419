@@ -25,3 +25,17 @@ Notes
   at 1.8-2.2 GHz.
 - Aroma flow and fdt patches: San-Kernel (@user_why_red). AROMA Installer:
   amarullz. AnyKernel3: osm0sis.
+
+## Dual "bouquet" zip (tulip + whyred in one zip)
+
+The two phones need two kernels: the board code (`CONFIG_MACH_XIAOMI_TULIP` / `_WHYRED`) switches camera, charger,
+ADC, LED and touch code at compile time, so one binary cannot serve both. A dual zip therefore carries both kernels:
+
+    installer/make-aroma-zip.sh -i tulip/Image.gz-dtb -W whyred/Image.gz-dtb -o out.zip -n "name"
+
+`-i` is the tulip kernel, `-W` the whyred one (stored under `whyred/`). At flash time `detect_hw` in `anykernel.sh`
+decides which phone it is (device props, then `qcom,board-id` of the running device tree, then its model string) and
+copies the matching `Image.gz` + `kernel.dtb` into place before anything is flashed. If it cannot tell, the install
+aborts with nothing changed. The device gate accepts tulip, twolip, whyred and bouquet. All Aroma options, the fdt
+patches and the cmdline handling are shared. Root, no-root and log kernels must be paired the same way (tulip root with
+whyred root, and so on).

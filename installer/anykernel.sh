@@ -67,6 +67,60 @@ parse_mv_level() {
   esac
 }
 
+# Dual ("bouquet") zips: the zip carries a second kernel for whyred under
+# whyred/ and the tulip one at the top level. Which phone this is gets decided
+# here, before anything is touched; an unknown phone aborts the install.
+#   1. the device props (tulip, twolip, whyred),
+#   2. qcom,board-id of the running device tree (tulip 0x40008, whyred 0x30008;
+#      this is what the bootloader used to pick the dtb),
+#   3. the model string of the running device tree.
+# A ROM that reports a common name such as "bouquet" for both phones is handled
+# by 2 and 3. DT_ROOT only exists so the logic can be tested off-device.
+detect_hw() {
+  local p v id dt=${DT_ROOT:-/proc/device-tree}
+  for p in ro.product.device ro.build.product ro.product.vendor.device ro.vendor.product.device; do
+    v=$(getprop $p)
+    case "$v" in
+      whyred) echo whyred; return;;
+      tulip|twolip) echo tulip; return;;
+    esac
+  done
+  if [ -r $dt/qcom,board-id ]; then
+    id=$(od -An -tx1 -N4 $dt/qcom,board-id 2>/dev/null | tr -d ' \n')
+    case "$id" in
+      00030008) echo whyred; return;;
+      00040008) echo tulip; return;;
+    esac
+  fi
+  if [ -r $dt/model ]; then
+    v=$(tr -d '\0' < $dt/model | tr 'A-Z' 'a-z')
+    case "$v" in
+      *whyred*) echo whyred; return;;
+      *tulip*) echo tulip; return;;
+    esac
+  fi
+  echo unknown
+}
+
+if [ -d $home/whyred ]; then
+  hw=$(detect_hw)
+  case "$hw" in
+    whyred)
+      ui_print "- Detected Redmi Note 5 Pro (whyred): using the whyred kernel"
+      [ -f $home/whyred/Image.gz ] && [ -f $home/whyred/kernel.dtb ] || abort "! The whyred kernel is missing from this zip!"
+      cp -f $home/whyred/Image.gz $home/Image.gz || abort "! Could not select the whyred kernel!"
+      cp -f $home/whyred/kernel.dtb $home/kernel.dtb || abort "! Could not select the whyred dtb!"
+      ;;
+    tulip)
+      ui_print "- Detected Redmi Note 6 Pro (tulip): using the tulip kernel"
+      ;;
+    *)
+      abort "! Could not tell whether this is a tulip or a whyred. Nothing was flashed; use the single-device zip."
+      ;;
+  esac
+  rm -rf $home/whyred
+fi
+
 # AnyKernel split boot install
 split_boot;
 
