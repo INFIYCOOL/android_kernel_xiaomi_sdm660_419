@@ -62,13 +62,14 @@ extern struct vfsmount *susfs_get_non_sus_vfsmnt_from_vfsmnt(struct vfsmount *vf
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)
 static inline void *susfs_kvmalloc(size_t size, gfp_t flags)
 {
+	gfp_t kmalloc_flags = flags;
 	void *p;
 
-	p = kmalloc(size, flags);
+	if (size > PAGE_SIZE)
+		kmalloc_flags |= __GFP_NOWARN | __GFP_NORETRY;
+	p = kmalloc(size, kmalloc_flags);
 	if (!p)
-		p = vmalloc(size);
-	if (p && (flags & __GFP_ZERO))
-		memset(p, 0, size);
+		p = (flags & __GFP_ZERO) ? vzalloc(size) : vmalloc(size);
 	return p;
 }
 #endif
@@ -92,6 +93,7 @@ static DEFINE_HASHTABLE(SUS_TYPE_HLIST, 10);
 
 struct st_susfs_sus_type_hlist {
 	struct hlist_node                       node;
+	u32                                     type_value;
 };
 
 int susfs_add_sus_type(const char *secctx, u32 type_value) {
@@ -101,10 +103,12 @@ int susfs_add_sus_type(const char *secctx, u32 type_value) {
 
 	mutex_lock(&susfs_mutex_lock_sus_type);
 	hash_for_each_possible_safe(SUS_TYPE_HLIST, tmp_entry, tmp_hlist_node, node, type_value) {
-		SUSFS_LOGE("secctx '%s', type_value '%u', was added before already\n",
-			secctx, type_value);
-		err = -EINVAL;
-		goto unlock;
+		if (tmp_entry->type_value == type_value) {
+			SUSFS_LOGE("secctx '%s', type_value '%u', was added before already\n",
+				secctx, type_value);
+			err = -EINVAL;
+			goto unlock;
+		}
 	}
 
 	new_entry = kzalloc(sizeof(struct st_susfs_sus_type_hlist), GFP_KERNEL);
@@ -113,6 +117,7 @@ int susfs_add_sus_type(const char *secctx, u32 type_value) {
 		goto unlock;
 	}
 
+	new_entry->type_value = type_value;
 	hash_add_rcu(SUS_TYPE_HLIST, &new_entry->node, type_value);
 	SUSFS_LOGI_RL("secctx '%s', type '%u', has been added to SUS_TYPE_HLIST\n",
 					secctx, type_value);
@@ -125,13 +130,14 @@ bool susfs_is_sus_type_rcu(u32 type_value) {
 	struct st_susfs_sus_type_hlist *entry = NULL;
 
 	hash_for_each_possible_rcu(SUS_TYPE_HLIST, entry, node, type_value) {
-		return true;
+		if (entry->type_value == type_value)
+			return true;
 	}
 	return false;
 }
 
 static DEFINE_MUTEX(susfs_mutex_lock_sus_avd_allowed_hlist);
-static DEFINE_HASHTABLE(SUS_AVD_ALLOWED_HLIST, 18);
+static DEFINE_HASHTABLE(SUS_AVD_ALLOWED_HLIST, 16);
 
 struct susfs_sus_av_rule {
 	struct hlist_node node;
@@ -141,18 +147,13 @@ struct susfs_sus_av_rule {
 	u32 orig_avd_allowed;
 };
 
-static inline u32 susfs_av_rule_hash(u32 ssid, u32 tsid, u16 tclass)
+static inline u32 susfs_av_rule_hash(u32 ssid, u32 tsid, u32 tclass)
 {
-	u32 h;
+	u32 h = ssid ^ rol32(tsid, 13) ^ rol32((u32)tclass, 23);
 
-	h = hash_32(ssid, 32);
-	h ^= rol32(hash_32(tsid, 32), 13);
-	h ^= rol32(hash_32((u32)tclass, 32), 19);
-
-	h += h << 13;
-	h ^= h >> 7;
-	h += h << 17;
-	h ^= h >> 5;
+	h ^= h >> 16;
+	h *= 0x85ebca6b;
+	h ^= h >> 13;
 
 	return h;
 }
@@ -166,12 +167,6 @@ int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type, u32 or
 
 	mutex_lock(&susfs_mutex_lock_sus_avd_allowed_hlist);
 
-	entry = kzalloc(sizeof(*entry), GFP_ATOMIC);
-	if (!entry) {
-		err = -ENOMEM;
-		goto unlock;
-	}
-
 	key = susfs_av_rule_hash(s_type, t_type, c_type);
 	hash_for_each_possible_safe(SUS_AVD_ALLOWED_HLIST, tmp_entry, tmp_hlist_node, node, key) {
 		if (tmp_entry->s_type == s_type &&
@@ -179,16 +174,20 @@ int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type, u32 or
 		    tmp_entry->c_type == c_type)
 		{
 			// Do not apply any new orig_avd_allowed for matched entry.
-			kfree(entry);
 			goto unlock;
 		}
+	}
+
+	entry = kzalloc(sizeof(*entry), GFP_ATOMIC);
+	if (!entry) {
+		err = -ENOMEM;
+		goto unlock;
 	}
 
 	entry->s_type = s_type;
 	entry->t_type = t_type;
 	entry->c_type = c_type;
 	entry->orig_avd_allowed = orig_avd_allowed;
-
 
 	hash_add_rcu(SUS_AVD_ALLOWED_HLIST, &entry->node, key);
 	SUSFS_LOGI_RL("av_rule '%u %u %u %u' has been added to SUS_AVD_ALLOWED_HLIST\n",
@@ -198,6 +197,7 @@ unlock:
 	return err;
 }
 
+/* callers must be within RCU read-side critical section. */
 void susfs_spoof_avd_allowed_rcu(u32 s_type, u32 t_type, u32 c_type, u32 *avd_allowed)
 {
 	struct susfs_sus_av_rule *entry;
@@ -1780,20 +1780,13 @@ int susfs_open_redirect_spoof_vfs_readlink(struct inode *inode, char __user *buf
 		if (entry->reversed_lookup_only &&
 			entry->target_dev == inode->i_sb->s_dev)
 		{
+			int len;
+
 			SUSFS_LOGI("spoof path '%s' to '%s'\n",
 					entry->info.target_pathname, entry->info.redirected_pathname);
-			if (strlen(entry->info.redirected_pathname) >= buflen) {
-				SUSFS_LOGE("buflen not big enough\n");
-				srcu_read_unlock(&susfs_srcu_open_redirect, srcu_idx);
-				return -ENAMETOOLONG;
-			}
-			if (copy_to_user(buffer, entry->info.redirected_pathname, strlen(entry->info.redirected_pathname))) {
-				SUSFS_LOGE("copy_to_user() failed\n");
-				srcu_read_unlock(&susfs_srcu_open_redirect, srcu_idx);
-				return -EFAULT;
-			}
+			len = readlink_copy(buffer, buflen, entry->info.redirected_pathname);
 			srcu_read_unlock(&susfs_srcu_open_redirect, srcu_idx);
-			return 0;
+			return len;
 		}
 	}
 	srcu_read_unlock(&susfs_srcu_open_redirect, srcu_idx);
