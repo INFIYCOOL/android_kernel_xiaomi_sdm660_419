@@ -61,21 +61,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
-      - name: Checkout (with the BakaSU submodule)
+      - name: Checkout (KazeSU is vendored in KernelSU/, no submodule)
         uses: actions/checkout@v4
         with:
-          submodules: recursive
           fetch-depth: 1
-
-      - name: Unshallow KernelSU
-        # BakaSU derives its version code from the submodule commit count,
-        # so a depth-1 submodule would produce a wrong (too low) version.
-        run: |
-          set -euo pipefail
-          if [ "$(git -C KernelSU rev-parse --is-shallow-repository)" = "true" ]; then
-            git -C KernelSU fetch --unshallow --tags
-          fi
-          echo "BakaSU commits: $(git -C KernelSU rev-list --count HEAD)"
 
       - name: Free disk space and add swap
         run: |
@@ -133,16 +122,13 @@ jobs:
           make O=out $KARGS olddefconfig
           echo "---- resolved options ----"
           grep -E '^CONFIG_(LTO[A-Z_]*|POLLY_CLANG|KSU|KSU_SUSFS|KSU_MANUAL_HOOK|ZRAM_DEF_COMP|DEFAULT_TCP_CONG|BUILD_ARM64_APPENDED_KERNEL_IMAGE_NAME)=' out/.config || true
-          # Guard: KernelSU without an active hook mode builds fine but root never works.
+          # Guard: KazeSU needs the manual hook; SUSFS is not available (LKM-only upstream).
           if grep -q '^CONFIG_KSU=y' out/.config \
-             && ! grep -q '^CONFIG_KSU_SUSFS=y' out/.config \
              && ! grep -q '^CONFIG_KSU_MANUAL_HOOK=y' out/.config; then
-            echo "CONFIG_KSU=y but no hook mode is enabled" >&2; exit 1
+            echo "CONFIG_KSU=y but CONFIG_KSU_MANUAL_HOOK is off: root would never work" >&2; exit 1
           fi
-          # The source hooks are SUSFS inline hooks; manual-hook mode alone has none.
-          if grep -q '^CONFIG_KSU_MANUAL_HOOK=y' out/.config \
-             && ! grep -q '^CONFIG_KSU_SUSFS=y' out/.config; then
-            echo "CONFIG_KSU_MANUAL_HOOK=y without CONFIG_KSU_SUSFS: hooks are compiled out" >&2; exit 1
+          if grep -q '^CONFIG_KSU_SUSFS=y' out/.config; then
+            echo "CONFIG_KSU_SUSFS=y on the KazeSU branch: its glue is not ported" >&2; exit 1
           fi
 
       - name: Build
@@ -176,7 +162,7 @@ jobs:
           cp "out/arch/arm64/boot/$IMG" ak3/
           {
             echo "properties() { '"
-            echo "kernel.string=${DEFCONFIG} ${SHA} ${DATE} (BakaSU + SUSFS)"
+            echo "kernel.string=${DEFCONFIG} ${SHA} ${DATE} (KazeSU, no SUSFS)"
             echo "do.devicecheck=$([ -n "$DEVICES" ] && echo 1 || echo 0)"
             echo "do.modules=0"
             echo "do.systemless=0"
@@ -257,7 +243,7 @@ jobs:
           cp "out/arch/arm64/boot/$IMG" "$IMG"
           sha256sum "$ZIP" ${AROMA_ZIP:+"$AROMA_ZIP"} "$IMG" "config-${DEFCONFIG}.txt" > sha256sums.txt
           {
-            echo "Automated build of \`${DEFCONFIG}\` at ${SHA} (BakaSU + SUSFS)."
+            echo "Automated build of \`${DEFCONFIG}\` at ${SHA} (KazeSU, no SUSFS)."
             echo
             echo "- compiler: $(clang --version | head -1)"
             grep -E '^CONFIG_(LTO_CLANG_[A-Z]+|POLLY_CLANG|ZRAM_DEF_COMP|DEFAULT_TCP_CONG)=' out/.config | sed 's/^/- /'
