@@ -13,6 +13,7 @@ name: build-kernel
         default: tulip-perf
         type: choice
         options:
+          - bouquet-perf
           - tulip-perf
           - whyred-perf
           - lavender-perf
@@ -163,6 +164,7 @@ jobs:
           SHA=$(git rev-parse --short HEAD)
           DATE=$(date -u +%Y%m%d)
           case "$DEFCONFIG" in
+            bouquet*)  DEVICES="tulip twolip whyred bouquet" ;;
             tulip*)    DEVICES="tulip" ;;
             whyred*)   DEVICES="whyred" ;;
             lavender*) DEVICES="lavender" ;;
@@ -214,11 +216,11 @@ jobs:
             echo "- compiler: $(clang --version | head -1)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Package (Aroma installer, tulip only)
+      - name: Package (Aroma installer, tulip and bouquet)
         # Optional extra zip with OC/UC/UV/zram/energy-model options. It
         # downloads a pinned third-party resource zip, so it must never be
         # able to fail the build or the normal release.
-        if: ${{ startsWith(inputs.defconfig, 'tulip') }}
+        if: ${{ startsWith(inputs.defconfig, 'tulip') || startsWith(inputs.defconfig, 'bouquet') }}
         continue-on-error: true
         env:
           DEFCONFIG: ${{ inputs.defconfig }}

@@ -9,6 +9,7 @@
 #include <linux/kernel.h>
 #include <linux/math64.h>
 #include <linux/module.h>
+#include <linux/xiaomi_board.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
@@ -1168,7 +1169,8 @@ static void psy_notify_work(struct work_struct *work)
 			if (rc == -ENODATA) {
 				pr_err("rradc is hung, Proceed to recovery\n");
 #ifdef CONFIG_MACH_XIAOMI_TULIP
-				rradc_die = 1;
+				if (board_is_tulip())
+					rradc_die = 1;
 #endif
 				if (rradc_is_bms_psy_available(chip)) {
 					rc = power_supply_set_property

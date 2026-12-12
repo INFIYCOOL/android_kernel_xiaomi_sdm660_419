@@ -25,3 +25,18 @@ Notes
   at 1.8-2.2 GHz.
 - Aroma flow and fdt patches: San-Kernel (@user_why_red). AROMA Installer:
   amarullz. AnyKernel3: osm0sis.
+
+## Bouquet: one kernel for tulip and whyred
+
+The `bouquet-perf_defconfig` kernel is a single `Image.gz` built with both `CONFIG_MACH_XIAOMI_TULIP` and
+`CONFIG_MACH_XIAOMI_WHYRED`. The board-specific camera, charger, fuel-gauge, display and LED code is chosen at
+runtime (`board_is_tulip()` / `board_is_whyred()`, `include/linux/xiaomi_board.h`), based on the model string of the
+device tree the boot loader picked. Two DTBs are appended (`sdm636-mtp-whyred.dtb`, `sdm636-mtp-tulip.dtb`); the boot
+loader chooses by `qcom,board-id`.
+
+`make-aroma-zip.sh` detects an `Image.gz-dtb` with two appended DTBs and ships them as `kernel.dtb` and
+`kernel.dtb.2`. `anykernel.sh` applies every Aroma patch (energy model, UV/OV) to both and appends both again. The
+device gate accepts tulip, twolip, whyred and bouquet. Nothing in the zip needs to know which phone it is.
+
+### zram labels in the Aroma menu
+The size options (1-6 GB) are applied exactly as chosen. Only the "Reset" option keeps the kernel default (2 GB, limited to half of the phone's RAM). At flash time `ram_half.sh` reads the phone's RAM, and the menu shows that phone's own half of RAM (for example 1.4, 1.8 or 2.8 GB on the 3, 4 and 6 GB models; usable RAM is a little below the marketed size). Sizes above it are tagged "may lag" with that number, and the Reset entry says whether the 2 GB default is limited.

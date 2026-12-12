@@ -9,6 +9,7 @@
 #define pr_fmt(fmt) "QCOM-BATT: %s: " fmt, __func__
 #endif
 
+#include <linux/xiaomi_board.h>
 #include <linux/debugfs.h>
 #include <linux/device.h>
 #include <linux/delay.h>
@@ -467,7 +468,7 @@ static void split_settled(struct pl_data *chip)
 
 		pval.intval = main_ua;
 #ifdef CONFIG_MACH_XIAOMI_WHYRED
-		if (chip->pl_mode == POWER_SUPPLY_PL_USBIN_USBIN) {
+		if (board_is_whyred() && chip->pl_mode == POWER_SUPPLY_PL_USBIN_USBIN) {
 			pr_debug("pl_disable_votable effective main_psy current_ua =%d \n", pval.intval);
 			if (get_effective_result_locked(chip->pl_disable_votable) && (pval.intval > ONLY_PM660_CURRENT_UA)) {
 				pr_debug("pl_disable_votable effective main_psy force current_ua =%d to %d \n", pval.intval, ONLY_PM660_CURRENT_UA);
@@ -1815,6 +1816,7 @@ static void handle_settled_icl_change(struct pl_data *chip)
 	main_limited = pval.intval;
 
 #ifdef CONFIG_MACH_XIAOMI_TULIP
+	if (board_is_tulip()) {
 	if (chip->pl_mode == POWER_SUPPLY_PL_USBIN_USBIN) {
 		rc = power_supply_get_property(chip->batt_psy,
 				       POWER_SUPPLY_PROP_TEMP,
@@ -1852,7 +1854,9 @@ static void handle_settled_icl_change(struct pl_data *chip)
 		} else
 			vote(chip->pl_enable_votable_indirect, USBIN_I_VOTER, true, 0);
 	}
-#else
+	} else
+#endif
+	{
 	pr_debug("main_limited=%d, main_settled_ua=%d, chip->pl_settled_ua=%d ,total_current_ua=%d\n", main_limited, main_settled_ua, chip->pl_settled_ua, total_current_ua);
 	if ((main_limited && (main_settled_ua + chip->pl_settled_ua) < ICL_MAX_UA)
 			|| (main_settled_ua == 0)
@@ -1861,7 +1865,7 @@ static void handle_settled_icl_change(struct pl_data *chip)
 		vote(chip->pl_enable_votable_indirect, USBIN_I_VOTER, false, 0);
 	else
 		vote(chip->pl_enable_votable_indirect, USBIN_I_VOTER, true, 0);
-#endif
+	}
 
 	rerun_election(chip->fcc_votable);
 

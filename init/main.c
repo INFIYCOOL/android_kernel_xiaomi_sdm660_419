@@ -103,6 +103,8 @@
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/initcall.h>
+#include <linux/xiaomi_board.h>
+#include <linux/of.h>
 
 static int kernel_init(void *);
 
@@ -701,6 +703,48 @@ int fts_touch = 1;
 int fpsensor = 1;
 bool is_poweroff_charge = false;
 #endif
+
+#if IS_ENABLED(CONFIG_MACH_XIAOMI_TULIP) && IS_ENABLED(CONFIG_MACH_XIAOMI_WHYRED)
+bool xiaomi_board_is_tulip = true;
+bool xiaomi_board_is_whyred;
+
+/*
+ * Pick the board from the DTB the boot loader selected (the model string of
+ * sdm636-mtp-{tulip,whyred}.dts).  "twolip" boots the tulip DTB.  The kernel
+ * command line (androidboot.hwdevice=) is only a fallback.  An unrecognised
+ * board is treated as tulip, which is also what the old single-board default
+ * for the shared code was.
+ */
+static void __init xiaomi_board_init(void)
+{
+	const char *model = NULL;
+	bool whyred = false, known = false;
+
+	if (of_root && !of_property_read_string(of_root, "model", &model) && model) {
+		if (strstr(model, "Whyred")) {
+			whyred = true;
+			known = true;
+		} else if (strstr(model, "Tulip")) {
+			known = true;
+		}
+	}
+	if (!known) {
+		if (strstr(boot_command_line, "androidboot.hwdevice=whyred")) {
+			whyred = true;
+			known = true;
+		} else if (strstr(boot_command_line, "androidboot.hwdevice=tulip") ||
+			   strstr(boot_command_line, "androidboot.hwdevice=twolip")) {
+			known = true;
+		}
+	}
+	xiaomi_board_is_whyred = whyred;
+	xiaomi_board_is_tulip = !whyred;
+	pr_info("xiaomi board: %s%s\n", whyred ? "whyred" : "tulip",
+		known ? "" : " (default, board not recognised)");
+}
+#else
+static inline void xiaomi_board_init(void) { }
+#endif
 asmlinkage __visible void __init start_kernel(void)
 {
 	char *command_line;
@@ -736,6 +780,8 @@ asmlinkage __visible void __init start_kernel(void)
 	pr_notice("Kernel command line: %s\n", boot_command_line);
 	/* parameters may set static keys */
 	jump_label_init();
+
+	xiaomi_board_init();
 
 #ifdef CONFIG_MACH_LONGCHEER
 #ifdef CONFIG_MACH_XIAOMI_TULIP

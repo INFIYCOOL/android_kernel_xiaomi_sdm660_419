@@ -2,6 +2,7 @@
 /* Copyright (c) 2016-2020 The Linux Foundation. All rights reserved.
  */
 
+#include <linux/xiaomi_board.h>
 #include <linux/device.h>
 #include <linux/regmap.h>
 #include <linux/delay.h>
@@ -2278,21 +2279,22 @@ int smblib_set_prop_system_temp_level(struct smb_charger *chg,
 	}
 
 	if (lct_backlight_off && !LctIsInCall) {
-#if defined(CONFIG_MACH_XIAOMI_WHYRED)
-		if (((!is_global_version || !is_cn_version) && (val->intval > 2)) || (val->intval > 1))
-#elif defined(CONFIG_MACH_XIAOMI_WAYNE) || defined(CONFIG_MACH_XIAOMI_LAVENDER)
+#if defined(CONFIG_MACH_XIAOMI_WAYNE) || defined(CONFIG_MACH_XIAOMI_LAVENDER)
 		if (val->intval > 2)
-#elif defined(CONFIG_MACH_XIAOMI_TULIP)
-		if (val->intval > 3)
+#else
+		if (board_is_whyred() ?
+		    ((((!is_global_version || !is_cn_version) && (val->intval > 2)) ||
+		      (val->intval > 1))) :
+		    (val->intval > 3))	/* tulip */
 #endif
 			return 0;
 	}
 
 	if (LctIsInCall) {
-#if defined(CONFIG_MACH_XIAOMI_LAVENDER) || defined(CONFIG_MACH_XIAOMI_WHYRED) || defined(CONFIG_MACH_XIAOMI_WAYNE)
+#if defined(CONFIG_MACH_XIAOMI_LAVENDER) || defined(CONFIG_MACH_XIAOMI_WAYNE)
 		if (val->intval != 4)
-#elif defined(CONFIG_MACH_XIAOMI_TULIP)
-		if (val->intval != 5)
+#else
+		if (val->intval != (board_is_tulip() ? 5 : 4))
 #endif
 			return 0;
 	}
@@ -2309,11 +2311,10 @@ int smblib_set_prop_system_temp_level(struct smb_charger *chg,
 #ifdef CONFIG_MACH_LONGCHEER
 	if (!lct_backlight_off && (chg->system_temp_level <= 1))
 		vote(chg->pl_disable_votable, THERMAL_DAEMON_VOTER, false, 0);
-#if defined(CONFIG_MACH_XIAOMI_WHYRED)
-	else if ((is_global_version || is_cn_version) && (chg->system_temp_level <= 2))
-		vote(chg->pl_disable_votable, THERMAL_DAEMON_VOTER, false, 0);
-#elif defined(CONFIG_MACH_XIAOMI_TULIP)
-	else if (chg->system_temp_level <= 2)
+#if defined(CONFIG_MACH_XIAOMI_WHYRED) || defined(CONFIG_MACH_XIAOMI_TULIP)
+	/* tulip: level <= 2; whyred: only on the global/cn variants */
+	else if ((board_is_tulip() || is_global_version || is_cn_version) &&
+		 (chg->system_temp_level <= 2))
 		vote(chg->pl_disable_votable, THERMAL_DAEMON_VOTER, false, 0);
 #endif
 	else
@@ -4423,9 +4424,13 @@ static void smblib_handle_apsd_done(struct smb_charger *chg, bool rising)
 			smblib_set_prop_pd_active(chg, &pval);
 			chg->float_rerun_apsd = false;
 		} else if (apsd_result->bit & FLOAT_CHARGER_BIT) {
-#if defined(CONFIG_MACH_XIAOMI_WAYNE) || defined(CONFIG_MACH_XIAOMI_TULIP) || defined(CONFIG_MACH_XIAOMI_LAVENDER)
+#if defined(CONFIG_MACH_XIAOMI_WAYNE) || defined(CONFIG_MACH_XIAOMI_LAVENDER)
 			vote(chg->usb_icl_votable, LEGACY_UNKNOWN_VOTER, true,
 					1000000);
+#elif defined(CONFIG_MACH_XIAOMI_TULIP)
+			/* tulip 1 A; whyred (and anything else) 500 mA */
+			vote(chg->usb_icl_votable, LEGACY_UNKNOWN_VOTER, true,
+					board_is_tulip() ? 1000000 : 500000);
 #else
 			vote(chg->usb_icl_votable, LEGACY_UNKNOWN_VOTER, true,
 					500000);

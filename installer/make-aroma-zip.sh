@@ -6,6 +6,10 @@
 #       -o kernel-aroma.zip -n "SanKernel BakaSU+SUSFS v1.1" [-b base.zip]
 #       [-d "whyred" -D "Redmi Note 5 Pro (Whyred)"]
 #
+# An Image.gz-dtb with two appended DTBs (the combined tulip + whyred kernel)
+# produces one zip for both phones; the device gate then accepts tulip, twolip,
+# whyred and bouquet, and every Aroma patch is applied to both DTBs.
+#
 # -d switches the device gate and the AnyKernel device list to the given
 # codename(s); without it the zip is built for tulip/twolip. Every zip also
 # accepts $EXTRA_DEVICES (bouquet) on top of its own codenames.
@@ -59,24 +63,45 @@ cp -a "$B/tools/." "$Z/tools/"
 cp -a "$B/fdt_patches" "$Z/fdt_patches"
 chmod 755 "$Z/META-INF/com/google/android/update-binary" "$Z/META-INF/com/google/android/update-binary-installer"
 
-# Split Image.gz-dtb into Image.gz + kernel.dtb. gzip stops at its own trailer;
-# whatever follows is the appended DTB, which must be exactly one blob because
-# the fdt patches only touch the first one.
-python3 - "$img" "$Z" <<'PY'
-import sys, zlib, struct
+# Split Image.gz-dtb into Image.gz + kernel.dtb (+ kernel.dtb.2). gzip stops at
+# its own trailer; whatever follows is the appended DTB data: one blob for a
+# single-board kernel, two for the combined tulip + whyred kernel. The installer
+# patches each blob on its own and appends them again in the same order.
+split_image() {
+python3 - "$1" "$2" <<'PY'
+import sys, zlib, struct, os
 src, dst = sys.argv[1], sys.argv[2]
+os.makedirs(dst, exist_ok=True)
 d = open(src, 'rb').read()
 o = zlib.decompressobj(16 + zlib.MAX_WBITS)
 o.decompress(d)
 tail = o.unused_data
-if len(tail) < 40 or tail[:4] != b'\xd0\x0d\xfe\xed':
+blobs = []
+rest = tail
+while rest:
+    if len(rest) < 40 or rest[:4] != b'\xd0\x0d\xfe\xed':
+        sys.exit("appended data is not a clean run of DTBs (is this really an Image.gz-dtb?)")
+    n = struct.unpack('>I', rest[4:8])[0]
+    if n > len(rest):
+        sys.exit("truncated DTB in the appended data")
+    blobs.append(rest[:n])
+    rest = rest[n:]
+if not blobs:
     sys.exit("no appended DTB after the gzip stream (is this really an Image.gz-dtb?)")
-total = struct.unpack('>I', tail[4:8])[0]
-if total != len(tail):
-    sys.exit("appended DTB data is %d bytes but the first FDT is %d: more than one DTB, refusing" % (len(tail), total))
+if len(blobs) > 2:
+    sys.exit("%d appended DTBs: only 1 (single board) or 2 (tulip + whyred) are supported" % len(blobs))
 open(dst + '/Image.gz', 'wb').write(d[:len(d) - len(tail)])
-open(dst + '/kernel.dtb', 'wb').write(tail)
+open(dst + '/kernel.dtb', 'wb').write(blobs[0])
+if len(blobs) == 2:
+    open(dst + '/kernel.dtb.2', 'wb').write(blobs[1])
+    print("combined kernel: 2 DTBs appended (%d + %d bytes)" % (len(blobs[0]), len(blobs[1])))
 PY
+}
+split_image "$img" "$Z"
+if [ -f "$Z/kernel.dtb.2" ]; then
+  dev=${dev:-tulip twolip whyred}
+  devname=${devname:-Redmi Note 6 Pro / Note 5 Pro (Tulip + Whyred)}
+fi
 
 # anykernel.sh from this repo
 sed -e "s|@KERNEL_STRING@|$name|" "$here/anykernel.sh" > "$Z/anykernel.sh"
@@ -89,16 +114,59 @@ sed -i \
   -e "s|^ini_set(\"kernel_author\".*|ini_set(\"kernel_author\",           \"INFIYOP\");|" \
   -e "s|^ini_set(\"kernel_date\".*|ini_set(\"kernel_date\",             \"$(date -u +%Y.%m.%d)\");|" \
   -e '/splash(/d' -e '/setvar("random_num"/d' "$cfg"
-# zram labels: the kernel honours an explicit size as chosen (its half-of-RAM
-# limit only applies to the default), so drop San's "Recommended/Overkill" tags
+# zram labels. An explicit choice (1-6 GB) is honoured exactly as chosen: the
+# kernel's half-of-RAM limit only applies to the default ("Reset"), so the plain
+# size labels must not talk about half of RAM. San's "Recommended/Overkill" tags
+# are dropped, and ram_half.sh (below) makes the menu show this phone's real half of RAM and flag only sizes that really
+# are above half of the RAM of the phone being flashed (3, 4 and 6 GB models; 2 GB is the kernel default size so it is never flagged).
 sed -i \
   -e 's|^\([[:space:]]*setvar("s_zram_s1",[[:space:]]*\)".*|\1"1GB");|' \
-  -e 's|^\([[:space:]]*setvar("s_zram_s2",[[:space:]]*\)".*|\1"2GB (Default, or half of RAM if that is less)");|' \
+  -e 's|^\([[:space:]]*setvar("s_zram_s2",[[:space:]]*\)".*|\1"2GB");|' \
   -e 's|^\([[:space:]]*setvar("s_zram_s3",[[:space:]]*\)".*|\1"3GB");|' \
   -e 's|^\([[:space:]]*setvar("s_zram_s4",[[:space:]]*\)".*|\1"4GB");|' \
-  -e 's|^\([[:space:]]*setvar("s_zram_s5",[[:space:]]*\)".*|\1"5GB (Above half of RAM may lag)");|' \
-  -e 's|^\([[:space:]]*setvar("s_zram_s6",[[:space:]]*\)".*|\1"6GB (Above half of RAM may lag)");|' \
+  -e 's|^\([[:space:]]*setvar("s_zram_s5",[[:space:]]*\)".*|\1"5GB");|' \
+  -e 's|^\([[:space:]]*setvar("s_zram_s6",[[:space:]]*\)".*|\1"6GB");|' \
+  -e 's|^\([[:space:]]*setvar("s_zram_s7",[[:space:]]*\)".*|\1"Reset (Kernel default: 2GB, or half of this phone RAM if less)");|' \
   "$cfg"
+
+# ram_half.sh exits with (half of this phone's RAM in MB) / 64, the same
+# convention as is_tulip.sh / random_num.sh (Aroma reads resexec's exit status).
+# MemTotal is what the kernel's totalram_pages gives zram_drv.c for its limit.
+cat > "$Z/META-INF/com/google/android/aroma/ram_half.sh" <<'EOF'
+#!/sbin/sh
+kb=$(grep '^MemTotal:' /proc/meminfo | tr -s ' ' | cut -d' ' -f2)
+n=$(( ${kb:-0} / 2 / 1024 / 64 ))
+[ "$n" -gt 255 ] && n=255
+exit $n
+EOF
+chmod 755 "$Z/META-INF/com/google/android/aroma/ram_half.sh"
+python3 - "$cfg" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+marker = "\n# Zram\n"
+if s.count(marker) != 1:
+    sys.exit("zram marker not found exactly once in aroma-config")
+# half64 = half of this phone's RAM in 64 MB units (see ram_half.sh). Aroma has
+# no arithmetic, so a ladder of ">=" tests (the last true one wins) turns it
+# into text such as "1.8GB" for the menu.
+snip = 'setvar("ram_half64", resexec("ram_half.sh"));\n'
+snip += 'setvar("half_txt", "0GB");\n'
+for c in range(1, 97):
+    snip += 'if cmp(getvar("ram_half64"), ">=", "%d") then setvar("half_txt", "%.1fGB"); endif;\n' % (c, int(c * 64 / 102.4) / 10.0)
+snip += 'if cmp(getvar("ram_half64"), ">=", "97") then setvar("half_txt", "over 6GB"); endif;\n'
+# Reset = kernel default: 2 GB, but never more than half of RAM.
+snip += ('setvar("s_zram_s7", "Reset (Kernel default: 2GB. Half of this phone RAM is " + getvar("half_txt") + ", so it is limited to that)");\n'
+         'if cmp(getvar("ram_half64"), ">=", "32") then\n'
+         '  setvar("s_zram_s7", "Reset (Kernel default: 2GB. Half of this phone RAM is " + getvar("half_txt") + ", so no limit applies)");\n'
+         'endif;\n')
+# Sizes above half of this phone's RAM are still allowed, only flagged.
+for n in range(3, 7):
+    snip += ('if cmp(getvar("ram_half64"), "<", "%d") then\n'
+             '  setvar("s_zram_s%d", "%dGB (Above half of RAM, which is %s on this phone. May lag)");\n'
+             'endif;\n') % (n * 16, n, n, '" + getvar("half_txt") + "')
+open(p, "w").write(s.replace(marker, "\n" + snip + marker))
+PYEOF
 
 devname=${devname:-${dev:-Redmi Note 6 Pro (Tulip)}}
 devs=${dev:-tulip twolip}

@@ -43,6 +43,19 @@ aroma_get_value() {
   [ -f /tmp/aroma/${1}.prop ] && cat /tmp/aroma/${1}.prop | head -n1 | cut -d'=' -f2 || echo ""
 }
 
+# The combined tulip + whyred kernel carries two appended dtbs (kernel.dtb and
+# kernel.dtb.2); every change below is applied to each of them.
+# fdtput_all <fdtput args without the file>
+fdtput_all() {
+  local d
+  for d in $dtb_img $dtb_img2; do
+    if [ -f $d ]; then
+      $bin/fdtput $d "$@" || return 1
+    fi
+  done
+  return 0
+}
+
 # apply_fdt_patch <dtb> <fdtp file>
 # Runs in the main shell (no pipe) so abort really stops the install.
 apply_fdt_patch() {
@@ -73,6 +86,7 @@ split_boot;
 ui_print "- Extracting files..."
 set_progress 0.1
 dtb_img=${home}/kernel.dtb
+dtb_img2=${home}/kernel.dtb.2
 [ -f $dtb_img ] || abort "! kernel.dtb is missing from the zip!"
 set_progress 0.3
 
@@ -117,7 +131,9 @@ esac
 if [ -n "$fdt_patch_files" ]; then
   ui_print "- Patching dtb file..."
   for fdt_patch_file in $fdt_patch_files; do
-    apply_fdt_patch $dtb_img $fdt_patch_file
+    for d in $dtb_img $dtb_img2; do
+      [ -f $d ] && apply_fdt_patch $d $fdt_patch_file
+    done
   done
   sync
 fi
@@ -128,10 +144,10 @@ if [ "$uv_confirm" -eq 2 ]; then
   ecpu_uv=$(parse_mv_level $ecpu_uv_level)
   pcpu_uv=$(parse_mv_level $pcpu_uv_level)
   if [ "$ecpu_uv" -ne 0 ]; then
-    $bin/fdtput $dtb_img /soc/cprh-ctrl@179c8000/thread@0/regulator qcom,custom-voltage-reduce $ecpu_uv -tu || abort "! UV patch failed (LITTLE)"
+    fdtput_all /soc/cprh-ctrl@179c8000/thread@0/regulator qcom,custom-voltage-reduce $ecpu_uv -tu || abort "! UV patch failed (LITTLE)"
   fi
   if [ "$pcpu_uv" -ne 0 ]; then
-    $bin/fdtput $dtb_img /soc/cprh-ctrl@179c4000/thread@0/regulator qcom,custom-voltage-reduce $pcpu_uv -tu || abort "! UV patch failed (BIG)"
+    fdtput_all /soc/cprh-ctrl@179c4000/thread@0/regulator qcom,custom-voltage-reduce $pcpu_uv -tu || abort "! UV patch failed (BIG)"
   fi
   ui_print "- $ecpu_uv uV is reduced for LITTLE-cluster!"
   ui_print "- $pcpu_uv uV is reduced for BIG-cluster!"
@@ -144,10 +160,10 @@ if [ "$ov_confirm" -eq 2 ]; then
   ecpu_ov=$(parse_mv_level $ecpu_ov_level)
   pcpu_ov=$(parse_mv_level $pcpu_ov_level)
   if [ "$ecpu_ov" -ne 0 ]; then
-    $bin/fdtput $dtb_img /soc/cprh-ctrl@179c8000/thread@0/regulator qcom,custom-voltage-increase $ecpu_ov -tu || abort "! OV patch failed (LITTLE)"
+    fdtput_all /soc/cprh-ctrl@179c8000/thread@0/regulator qcom,custom-voltage-increase $ecpu_ov -tu || abort "! OV patch failed (LITTLE)"
   fi
   if [ "$pcpu_ov" -ne 0 ]; then
-    $bin/fdtput $dtb_img /soc/cprh-ctrl@179c4000/thread@0/regulator qcom,custom-voltage-increase $pcpu_ov -tu || abort "! OV patch failed (BIG)"
+    fdtput_all /soc/cprh-ctrl@179c4000/thread@0/regulator qcom,custom-voltage-increase $pcpu_ov -tu || abort "! OV patch failed (BIG)"
   fi
   ui_print "- $ecpu_ov uV is increased for LITTLE-cluster!"
   ui_print "- $pcpu_ov uV is increased for BIG-cluster!"
@@ -219,7 +235,11 @@ fi
 sync
 
 # The patched dtb is appended to the kernel by flash_boot
-cp -f $dtb_img ${split_img}/kernel_dtb
+if [ -f $dtb_img2 ]; then
+  cat $dtb_img $dtb_img2 > ${split_img}/kernel_dtb
+else
+  cp -f $dtb_img ${split_img}/kernel_dtb
+fi
 sync
 
 ui_print "- Everything is set, Installation going on :)"

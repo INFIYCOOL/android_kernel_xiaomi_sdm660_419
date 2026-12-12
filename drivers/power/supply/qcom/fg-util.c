@@ -3,6 +3,7 @@
  * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
  */
 
+#include <linux/xiaomi_board.h>
 #include <linux/of.h>
 #include <linux/of_irq.h>
 #include <linux/sort.h>
@@ -716,10 +717,11 @@ static inline bool is_sec_access(struct fg_dev *fg, int addr)
 		return false;
 
 #ifdef CONFIG_MACH_LONGCHEER
-#if defined(CONFIG_MACH_XIAOMI_TULIP) || defined(CONFIG_MACH_XIAOMI_WAYNE)
+#if defined(CONFIG_MACH_XIAOMI_WAYNE)
 	return ((addr & 0x00FF) > 0xBA);
 #else
-	return ((addr & 0x00FF) > 0xD0);
+	/* tulip 0xBA, whyred 0xD0 */
+	return ((addr & 0x00FF) > (board_is_tulip() ? 0xBA : 0xD0));
 #endif
 #else
 	return ((addr & 0x00FF) > 0xB8);

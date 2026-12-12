@@ -15,6 +15,7 @@
 #include "msm_sensor.h"
 #include "msm_sd.h"
 #include "camera.h"
+#include <linux/xiaomi_board.h>
 #include "msm_cci.h"
 #include "msm_camera_dt_util.h"
 #ifdef CONFIG_MACH_LONGCHEER
@@ -1263,11 +1264,10 @@ void msm_sensor_set_sensor_id(struct msm_sensor_ctrl_t *s_ctrl)
 			s_ctrl->sensordata->sensor_info->position);
 
 	switch (s_ctrl->sensordata->sensor_info->position) {
-#ifndef CONFIG_MACH_XIAOMI_TULIP
 		case BACK_CAMERA_B:
-			strcat(sensor_fusion_id, "back: ");
+			if (!board_is_tulip())
+				strcat(sensor_fusion_id, "back: ");
 			break;
-#endif
 		case AUX_CAMERA_B:
 			strcat(sensor_fusion_id, "back_aux: ");
 			break;
@@ -1278,9 +1278,8 @@ void msm_sensor_set_sensor_id(struct msm_sensor_ctrl_t *s_ctrl)
 			strcat(sensor_fusion_id, "front_aux: ");
 			break;
 		default:
-#ifndef CONFIG_MACH_XIAOMI_TULIP
-			strcat(sensor_fusion_id, "unknow: ");
-#endif
+			if (!board_is_tulip())
+				strcat(sensor_fusion_id, "unknow: ");
 			break;
 	}
 
@@ -1349,14 +1348,11 @@ void msm_sensor_set_sensor_id(struct msm_sensor_ctrl_t *s_ctrl)
 	CDBG("%s:%d lct read sensor fusion id %s\n", __func__, __LINE__,
 			sensor_fusion_id_tmp);
 
-#ifdef CONFIG_MACH_XIAOMI_TULIP
-	if (s_ctrl->sensordata->sensor_info->position != BACK_CAMERA_B) {
-#endif
-	strcat(sensor_fusion_id, sensor_fusion_id_tmp);
-	strcat(sensor_fusion_id, "\n");
-#ifdef CONFIG_MACH_XIAOMI_TULIP
+	if (!board_is_tulip() ||
+	    s_ctrl->sensordata->sensor_info->position != BACK_CAMERA_B) {
+		strcat(sensor_fusion_id, sensor_fusion_id_tmp);
+		strcat(sensor_fusion_id, "\n");
 	}
-#endif
 }
 
 static ssize_t msm_sensor_id_show(struct device *dev,
@@ -1366,11 +1362,7 @@ static ssize_t msm_sensor_id_show(struct device *dev,
 
 	sprintf(buf, "%s", sensor_fusion_id);
 
-#ifdef CONFIG_MACH_XIAOMI_TULIP
-	rc = strlen(buf);
-#else
-	rc = strlen(buf) + 1;
-#endif
+	rc = board_is_tulip() ? strlen(buf) : strlen(buf) + 1;
 
 	return rc;
 }
@@ -1525,54 +1517,60 @@ int32_t msm_sensor_driver_probe(void *setting,
 	}
 
 #ifdef CONFIG_MACH_LONGCHEER
+	{
+		/*
+		 * Only probe a Longcheer camera whose OTP vendor id matches the
+		 * module the eeprom name says it is.  The names carry the board
+		 * name, so one table serves the combined tulip + whyred kernel.
+		 */
+		static const struct {
+			const char *name;
+			uint32_t mid;
+		} lc_modules[] = {
 #ifdef CONFIG_MACH_XIAOMI_TULIP
-	if ((strcmp(slave_info->eeprom_name,"tulip_s5k5e8_ofilm_i") == 0) ||
-		(strcmp(slave_info->eeprom_name,"tulip_s5k5e8_qtech_ii") == 0) ||
-		(strcmp(slave_info->eeprom_name,"tulip_ov02a10_ofilm_ii") == 0) ||
-		(strcmp(slave_info->eeprom_name,"tulip_ov02a10_sunny_i") == 0)) {
-		for (i = 0; i < CAMERA_VENDOR_EEPROM_COUNT_MAX; i++) {
-			if (s_vendor_eeprom[i].eeprom_name != NULL) {
-				pr_info("slave_info->eeprom_name=%s, s_vendor_eeprom[%d]=%s, module_id=%d\n",
-					slave_info->eeprom_name, i, s_vendor_eeprom[i].eeprom_name, s_vendor_eeprom[i].module_id);
-				if (strcmp(slave_info->eeprom_name, s_vendor_eeprom[i].eeprom_name) == 0) {
-					if (((strcmp(slave_info->eeprom_name, "tulip_s5k5e8_ofilm_i") == 0) &&
-						(s_vendor_eeprom[i].module_id == MID_OFILM)) ||
-					    ((strcmp(slave_info->eeprom_name, "tulip_s5k5e8_qtech_ii") == 0) &&
-						(s_vendor_eeprom[i].module_id == MID_QTECH)) ||
-					    ((strcmp(slave_info->eeprom_name, "tulip_ov02a10_ofilm_ii") == 0) &&
-						(s_vendor_eeprom[i].module_id == MID_OFILM)) ||
-					    ((strcmp(slave_info->eeprom_name, "tulip_ov02a10_sunny_i") == 0) &&
-						(s_vendor_eeprom[i].module_id == MID_SUNNY))) {
-							pr_info("Lc module found! probe continue!\n");
-						break;
-					}
-				}
-			}
-		}
-#else
-	if ((strcmp(slave_info->eeprom_name,"whyred_s5k5e8_ofilm_i") == 0) ||
-		(strcmp(slave_info->eeprom_name,"whyred_s5k5e8_qtech_ii") == 0)) {
-		for (i = 0; i < CAMERA_VENDOR_EEPROM_COUNT_MAX; i++) {
-			if (s_vendor_eeprom[i].eeprom_name != NULL) {
-				CDBG("slave_info->eeprom_name=%s, s_vendor_eeprom[%d]=%s, module_id=%d\n",
-					slave_info->eeprom_name, i, s_vendor_eeprom[i].eeprom_name, s_vendor_eeprom[i].module_id);
-				if (strcmp(slave_info->eeprom_name, s_vendor_eeprom[i].eeprom_name) == 0) {
-					if (((strcmp(slave_info->eeprom_name,"whyred_s5k5e8_ofilm_i") == 0) &&
-						(s_vendor_eeprom[i].module_id == MID_OFILM)) ||
-					    ((strcmp(slave_info->eeprom_name,"whyred_s5k5e8_qtech_ii") == 0) &&
-						(s_vendor_eeprom[i].module_id == MID_QTECH))) {
-							CDBG("Lc module found! probe continue!\n");
-						break;
-					}
-				}
-			}
-		}
+			{ "tulip_s5k5e8_ofilm_i",   MID_OFILM },
+			{ "tulip_s5k5e8_qtech_ii",  MID_QTECH },
+			{ "tulip_ov02a10_ofilm_ii", MID_OFILM },
+			{ "tulip_ov02a10_sunny_i",  MID_SUNNY },
 #endif
+#if !defined(CONFIG_MACH_XIAOMI_TULIP) || defined(CONFIG_MACH_XIAOMI_WHYRED)
+			{ "whyred_s5k5e8_ofilm_i",  MID_OFILM },
+			{ "whyred_s5k5e8_qtech_ii", MID_QTECH },
+#endif
+		};
+		uint32_t lc_idx;
+		bool lc_named = false;
 
-		if (i >= CAMERA_VENDOR_EEPROM_COUNT_MAX) {
-			pr_err("Lc module not found! probe break failed!\n");
-			rc = -EFAULT;
-			goto free_slave_info;
+		for (lc_idx = 0; lc_idx < ARRAY_SIZE(lc_modules); lc_idx++) {
+			if (strcmp(slave_info->eeprom_name,
+				   lc_modules[lc_idx].name) == 0) {
+				lc_named = true;
+				break;
+			}
+		}
+
+		if (lc_named) {
+			for (i = 0; i < CAMERA_VENDOR_EEPROM_COUNT_MAX; i++) {
+				if (s_vendor_eeprom[i].eeprom_name == NULL)
+					continue;
+				CDBG("slave_info->eeprom_name=%s, s_vendor_eeprom[%d]=%s, module_id=%d\n",
+					slave_info->eeprom_name, i,
+					s_vendor_eeprom[i].eeprom_name,
+					s_vendor_eeprom[i].module_id);
+				if (strcmp(slave_info->eeprom_name,
+					   s_vendor_eeprom[i].eeprom_name) == 0 &&
+				    s_vendor_eeprom[i].module_id ==
+					lc_modules[lc_idx].mid) {
+					CDBG("Lc module found! probe continue!\n");
+					break;
+				}
+			}
+
+			if (i >= CAMERA_VENDOR_EEPROM_COUNT_MAX) {
+				pr_err("Lc module not found! probe break failed!\n");
+				rc = -EFAULT;
+				goto free_slave_info;
+			}
 		}
 	}
 #endif
