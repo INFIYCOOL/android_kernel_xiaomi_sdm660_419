@@ -6,16 +6,39 @@
 #include <linux/io.h>
 #include <linux/delay.h>
 #include <linux/mdss_io_util.h>
+#include <linux/xiaomi_board.h>
 
 #ifdef CONFIG_MACH_LONGCHEER
 extern bool enable_gesture_mode;
 #ifdef CONFIG_MACH_XIAOMI_LAVENDER
 extern bool synaptics_gesture_enable_flag;
-#elif defined(CONFIG_MACH_XIAOMI_TULIP)
+#endif
+#ifdef CONFIG_MACH_XIAOMI_TULIP
 extern bool focal_gesture_mode;
-#elif defined(CONFIG_MACH_XIAOMI_WHYRED)
+#endif
+#ifdef CONFIG_MACH_XIAOMI_WHYRED
 extern bool synaptics_gesture_func_on;
 #endif
+
+/* Keep the panel rails up while the touch panel needs them for wake gestures. */
+static inline bool lct_gesture_keep_rails(void)
+{
+#ifdef CONFIG_MACH_XIAOMI_LAVENDER
+	return enable_gesture_mode || synaptics_gesture_enable_flag;
+#elif defined(CONFIG_MACH_XIAOMI_WAYNE)
+	return enable_gesture_mode;
+#else
+#ifdef CONFIG_MACH_XIAOMI_TULIP
+	if (board_is_tulip())
+		return enable_gesture_mode || focal_gesture_mode;
+#endif
+#ifdef CONFIG_MACH_XIAOMI_WHYRED
+	if (board_is_whyred())
+		return enable_gesture_mode || synaptics_gesture_func_on;
+#endif
+	return false;
+#endif
+}
 #endif
 
 #define MAX_I2C_CMDS  16
@@ -269,15 +292,7 @@ int msm_dss_enable_vreg(struct dss_vreg *in_vreg, int num_vreg, int enable)
 	if (enable) {
 		for (i = 0; i < num_vreg; i++) {
 #ifdef CONFIG_MACH_LONGCHEER
-#ifdef CONFIG_MACH_XIAOMI_LAVENDER
-			if (enable_gesture_mode || synaptics_gesture_enable_flag) {
-#elif defined(CONFIG_MACH_XIAOMI_TULIP)
-			if (enable_gesture_mode || focal_gesture_mode) {
-#elif defined(CONFIG_MACH_XIAOMI_WAYNE)
-			if (enable_gesture_mode) {
-#elif defined(CONFIG_MACH_XIAOMI_WHYRED)
-			if (enable_gesture_mode || synaptics_gesture_func_on) {
-#endif
+			if (lct_gesture_keep_rails()) {
 				if ((strcmp(in_vreg[i].vreg_name,"lab") == 0)
 				|| (strcmp(in_vreg[i].vreg_name,"ibb") == 0)
 				|| (strcmp(in_vreg[i].vreg_name,"wqhd-vddio") == 0)) {
@@ -318,15 +333,7 @@ int msm_dss_enable_vreg(struct dss_vreg *in_vreg, int num_vreg, int enable)
 	} else {
 		for (i = num_vreg-1; i >= 0; i--) {
 #ifdef CONFIG_MACH_LONGCHEER
-#ifdef CONFIG_MACH_XIAOMI_LAVENDER
-			if (enable_gesture_mode || synaptics_gesture_enable_flag) {
-#elif defined(CONFIG_MACH_XIAOMI_TULIP)
-			if (enable_gesture_mode || focal_gesture_mode) {
-#elif defined(CONFIG_MACH_XIAOMI_WAYNE)
-			if (enable_gesture_mode) {
-#elif defined(CONFIG_MACH_XIAOMI_WHYRED)
-			if (enable_gesture_mode || synaptics_gesture_func_on) {
-#endif
+			if (lct_gesture_keep_rails()) {
 				if ((strcmp(in_vreg[i].vreg_name,"lab") == 0)
 				|| (strcmp(in_vreg[i].vreg_name,"ibb") == 0)
 				|| (strcmp(in_vreg[i].vreg_name,"wqhd-vddio") == 0)) {

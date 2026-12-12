@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2012-2021, The Linux Foundation. All rights reserved. */
 
+#include <linux/xiaomi_board.h>
 #include <linux/module.h>
 #include <linux/interrupt.h>
 #include <linux/of.h>
@@ -205,24 +206,24 @@ int mdss_dsi_read_reg(struct mdss_dsi_ctrl_pdata *ctrl, char cmd0, int *val0, in
 
 	mdss_dsi_cmdlist_put(ctrl, &cmdreq);
 	*val0 = rbuf[0];
-#if defined(CONFIG_MACH_XIAOMI_LAVENDER) || defined(CONFIG_MACH_XIAOMI_TULIP)
-	/* policy for e7t tianma nt36672a D0:x D2:y */
-	if (strstr(g_lcd_id,"tianma") != NULL)
-		*val1 = rbuf[2];
-	else {
-		/* policy for f7a ebbg nt36672a D0:x D1:y */
+	if (IS_ENABLED(CONFIG_MACH_XIAOMI_LAVENDER) || board_is_tulip()) {
+		/* policy for e7t tianma nt36672a D0:x D2:y */
+		if (strstr(g_lcd_id,"tianma") != NULL)
+			*val1 = rbuf[2];
+		else {
+			/* policy for f7a ebbg nt36672a D0:x D1:y */
+			if (rbuf[1] != 0)
+				*val1 = rbuf[1];
+			else
+				*val1 = rbuf[2];
+		}
+	} else {
+		/* policy for nt36672 */
 		if (rbuf[1] != 0)
 			*val1 = rbuf[1];
 		else
 			*val1 = rbuf[2];
 	}
-#else
-	/* policy for nt36672 */
-	if (rbuf[1] != 0)
-		*val1 = rbuf[1];
-	else
-		*val1 = rbuf[2];
-#endif
 
 	return 0;
 }
@@ -587,14 +588,16 @@ int mdss_dsi_panel_reset(struct mdss_panel_data *pdata, int enable)
 
 		gpio_set_value((ctrl_pdata->rst_gpio), 0);
 keep_lcd_and_tp_reset:
-#elif defined(CONFIG_MACH_XIAOMI_TULIP)
-		pr_debug("[lcd][tp][gesture] keep lcd_reset and tp_reset gpio to high.\n");
 #elif defined(CONFIG_MACH_XIAOMI_WAYNE)
 		if (enable_gesture_mode)
 			pr_debug("gesture mode keep reset gpio to high.\n");
-#elif defined(CONFIG_MACH_XIAOMI_WHYRED)
-		if (enable_gesture_mode || synaptics_gesture_func_on)
+#elif defined(CONFIG_MACH_XIAOMI_TULIP) || defined(CONFIG_MACH_XIAOMI_WHYRED)
+		if (board_is_tulip())
+			pr_debug("[lcd][tp][gesture] keep lcd_reset and tp_reset gpio to high.\n");
+#ifdef CONFIG_MACH_XIAOMI_WHYRED
+		else if (enable_gesture_mode || synaptics_gesture_func_on)
 			pr_debug("gesture mode keep reset gpio to high.\n");
+#endif
 		else
 			gpio_set_value((ctrl_pdata->rst_gpio), 0);
 #else

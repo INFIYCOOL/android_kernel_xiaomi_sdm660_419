@@ -5,6 +5,7 @@
 
 #define pr_fmt(fmt) "QCOM-STEPCHG: %s: " fmt, __func__
 
+#include <linux/xiaomi_board.h>
 #include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -696,7 +697,7 @@ static int handle_jeita(struct step_chg_info *chip)
 	vote(chip->fcc_votable, JEITA_VOTER, fcc_ua ? true : false, fcc_ua);
 
 #ifdef CONFIG_MACH_XIAOMI_TULIP
-	if ((temp < 0) || (temp > 600))
+	if (board_is_tulip() && ((temp < 0) || (temp > 600)))
 		vote(chip->fcc_votable, JEITA_VOTER, true, 0);
 #endif
 

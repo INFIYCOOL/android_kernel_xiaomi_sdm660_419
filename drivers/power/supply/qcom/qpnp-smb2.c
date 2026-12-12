@@ -23,14 +23,12 @@
 #ifdef CONFIG_MACH_LONGCHEER
 #include <linux/notifier.h>
 #include <linux/fb.h>
+#include <linux/xiaomi_board.h>
 
 union power_supply_propval lct_therm_lvl_reserved;
 union power_supply_propval lct_therm_level;
-#if defined(CONFIG_MACH_XIAOMI_TULIP)
-union power_supply_propval lct_therm_call_level = {5,};
-#else
+/* tulip uses level 5 for "in call"; fixed up in smb2_probe() */
 union power_supply_propval lct_therm_call_level = {4,};
-#endif
 #if defined(CONFIG_MACH_XIAOMI_TULIP) || defined(CONFIG_MACH_XIAOMI_WHYRED)
 union power_supply_propval lct_therm_globe_level = {1,};
 union power_supply_propval lct_therm_india_level = {2,};
@@ -2628,8 +2626,8 @@ static void thermal_fb_notifier_resume_work(struct work_struct *work)
 	struct smb_charger *chg = container_of(work, struct smb_charger, fb_notify_work);
 
 	LctThermal = 1;
-#if defined(CONFIG_MACH_XIAOMI_WHYRED)
-	if (lct_backlight_off && !LctIsInCall) {
+#if defined(CONFIG_MACH_XIAOMI_WHYRED) || defined(CONFIG_MACH_XIAOMI_TULIP)
+	if (board_is_whyred() && lct_backlight_off && !LctIsInCall) {
 		if (!is_global_version || !is_cn_version) {
 			if (lct_therm_lvl_reserved.intval >= 2)
 				smblib_set_prop_system_temp_level(chg,
@@ -2646,8 +2644,6 @@ static void thermal_fb_notifier_resume_work(struct work_struct *work)
 						&lct_therm_lvl_reserved);
 		}
 	} else if (LctIsInCall)
-#elif defined(CONFIG_MACH_XIAOMI_TULIP)
-	if (LctIsInCall)
 #elif defined(CONFIG_MACH_XIAOMI_WAYNE) || defined(CONFIG_MACH_XIAOMI_LAVENDER)
 	if (lct_backlight_off && !LctIsInCall) {
 		if (lct_therm_lvl_reserved.intval >= 2)
@@ -2723,6 +2719,10 @@ static int smb2_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	chg = &chip->chg;
+#ifdef CONFIG_MACH_XIAOMI_TULIP
+	if (board_is_tulip())
+		lct_therm_call_level.intval = 5;
+#endif
 	chg->dev = &pdev->dev;
 	chg->param = v1_params;
 	chg->debug_mask = &__debug_mask;

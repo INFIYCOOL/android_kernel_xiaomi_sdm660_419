@@ -4,6 +4,7 @@
 
 #define pr_fmt(fmt)	"FG: %s: " fmt, __func__
 
+#include <linux/xiaomi_board.h>
 #include <linux/debugfs.h>
 #include <linux/ktime.h>
 #include <linux/of.h>
@@ -623,8 +624,12 @@ static int fg_get_battery_temp(struct fg_dev *fg, int *val)
 	/* Value is in 0.25Kelvin; Convert it to deciDegC */
 	*val = DIV_ROUND_CLOSEST((temp - 273*4) * 10, 4);
 #ifdef CONFIG_MACH_LONGCHEER
-#ifdef CONFIG_MACH_XIAOMI_TULIP
-	if (temp < -40) {
+	/*
+	 * tulip starts correcting at -40, whyred at -80.  The extra tulip
+	 * cases (-50..-80) cannot match when the threshold is -80, so one
+	 * switch serves both boards.
+	 */
+	if (temp < (board_is_tulip() ? -40 : -80)) {
 		switch (temp) {
 		case -50:
 			temp = -70;
@@ -638,10 +643,6 @@ static int fg_get_battery_temp(struct fg_dev *fg, int *val)
 		case -80:
 			temp = -100;
 			break;
-#else
-	if (temp < -80) {
-		switch (temp) {
-#endif
 		case -90:
 			temp = -110;
 			break;
@@ -673,7 +674,7 @@ static int fg_get_battery_temp(struct fg_dev *fg, int *val)
 	}
 
 #ifdef CONFIG_MACH_XIAOMI_TULIP
-	if (rradc_die) {
+	if (board_is_tulip() && rradc_die) {
 		quiet_them = thermal_zone_get_zone_by_name("quiet_therm");
 		if (quiet_them)
 			rc = thermal_zone_get_temp(quiet_them, &temp);
@@ -1939,12 +1940,9 @@ static int fg_adjust_recharge_voltage(struct fg_dev *fg)
 #ifdef CONFIG_MACH_LONGCHEER
 	if (fg->health == POWER_SUPPLY_HEALTH_WARM)
 		recharge_volt_mv = 4050;
-#if defined(CONFIG_MACH_XIAOMI_WHYRED)
+#if defined(CONFIG_MACH_XIAOMI_WHYRED) || defined(CONFIG_MACH_XIAOMI_TULIP)
 	if (fg->health == POWER_SUPPLY_HEALTH_COOL)
-		recharge_volt_mv = 4282;
-#elif defined(CONFIG_MACH_XIAOMI_TULIP)
-	if (fg->health == POWER_SUPPLY_HEALTH_COOL)
-		recharge_volt_mv = 4250;
+		recharge_volt_mv = board_is_tulip() ? 4250 : 4282;
 #else
 	if (fg->health == POWER_SUPPLY_HEALTH_COOL)
 		recharge_volt_mv = 4280;
@@ -4103,15 +4101,15 @@ static int fg_property_is_writeable(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
 	case POWER_SUPPLY_PROP_CC_STEP:
 	case POWER_SUPPLY_PROP_CC_STEP_SEL:
-#ifdef CONFIG_MACH_XIAOMI_TULIP
-	case POWER_SUPPLY_PROP_FG_RESET_CLOCK:
-#endif
 	case POWER_SUPPLY_PROP_CHARGE_FULL:
 	case POWER_SUPPLY_PROP_COLD_TEMP:
 	case POWER_SUPPLY_PROP_COOL_TEMP:
 	case POWER_SUPPLY_PROP_WARM_TEMP:
 	case POWER_SUPPLY_PROP_HOT_TEMP:
 		return 1;
+	case POWER_SUPPLY_PROP_FG_RESET_CLOCK:
+		/* only tulip resets the fg clock (rradc recovery) */
+		return board_is_tulip();
 	default:
 		break;
 	}

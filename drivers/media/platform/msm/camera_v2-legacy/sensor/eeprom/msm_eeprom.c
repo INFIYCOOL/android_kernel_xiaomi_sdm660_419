@@ -10,6 +10,7 @@
  * GNU General Public License for more details.
  */
 
+#include <linux/xiaomi_board.h>
 #include <linux/module.h>
 #include <linux/of_gpio.h>
 #include <linux/delay.h>
@@ -459,7 +460,8 @@ static int eeprom_parse_memory_map(struct msm_eeprom_ctrl_t *e_ctrl,
 	for (i = 0; i < e_ctrl->cal_data.num_data; i++)
 		CDBG("memory_data[%d] = 0x%X\n", i, memptr[i]);
 #ifdef CONFIG_MACH_XIAOMI_TULIP
-	if (set_s5k2l7_fuse_id_from_eeprom(memptr) != 0)
+	/* tulip only: whyred builds its fusion id from the sensor driver */
+	if (board_is_tulip() && set_s5k2l7_fuse_id_from_eeprom(memptr) != 0)
 		pr_err("set 2l7 fuse id error!\n");
 #endif
 	return rc;

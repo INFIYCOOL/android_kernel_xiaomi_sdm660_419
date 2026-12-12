@@ -6,6 +6,10 @@
 #       -o kernel-aroma.zip -n "SanKernel BakaSU+SUSFS v1.1" [-b base.zip]
 #       [-d "whyred" -D "Redmi Note 5 Pro (Whyred)"]
 #
+# An Image.gz-dtb with two appended DTBs (the combined tulip + whyred kernel)
+# produces one zip for both phones; the device gate then accepts tulip, twolip,
+# whyred and bouquet, and every Aroma patch is applied to both DTBs.
+#
 # -d switches the device gate and the AnyKernel device list to the given
 # codename(s); without it the zip is built for tulip/twolip. Every zip also
 # accepts $EXTRA_DEVICES (bouquet) on top of its own codenames.
@@ -59,24 +63,45 @@ cp -a "$B/tools/." "$Z/tools/"
 cp -a "$B/fdt_patches" "$Z/fdt_patches"
 chmod 755 "$Z/META-INF/com/google/android/update-binary" "$Z/META-INF/com/google/android/update-binary-installer"
 
-# Split Image.gz-dtb into Image.gz + kernel.dtb. gzip stops at its own trailer;
-# whatever follows is the appended DTB, which must be exactly one blob because
-# the fdt patches only touch the first one.
-python3 - "$img" "$Z" <<'PY'
-import sys, zlib, struct
+# Split Image.gz-dtb into Image.gz + kernel.dtb (+ kernel.dtb.2). gzip stops at
+# its own trailer; whatever follows is the appended DTB data: one blob for a
+# single-board kernel, two for the combined tulip + whyred kernel. The installer
+# patches each blob on its own and appends them again in the same order.
+split_image() {
+python3 - "$1" "$2" <<'PY'
+import sys, zlib, struct, os
 src, dst = sys.argv[1], sys.argv[2]
+os.makedirs(dst, exist_ok=True)
 d = open(src, 'rb').read()
 o = zlib.decompressobj(16 + zlib.MAX_WBITS)
 o.decompress(d)
 tail = o.unused_data
-if len(tail) < 40 or tail[:4] != b'\xd0\x0d\xfe\xed':
+blobs = []
+rest = tail
+while rest:
+    if len(rest) < 40 or rest[:4] != b'\xd0\x0d\xfe\xed':
+        sys.exit("appended data is not a clean run of DTBs (is this really an Image.gz-dtb?)")
+    n = struct.unpack('>I', rest[4:8])[0]
+    if n > len(rest):
+        sys.exit("truncated DTB in the appended data")
+    blobs.append(rest[:n])
+    rest = rest[n:]
+if not blobs:
     sys.exit("no appended DTB after the gzip stream (is this really an Image.gz-dtb?)")
-total = struct.unpack('>I', tail[4:8])[0]
-if total != len(tail):
-    sys.exit("appended DTB data is %d bytes but the first FDT is %d: more than one DTB, refusing" % (len(tail), total))
+if len(blobs) > 2:
+    sys.exit("%d appended DTBs: only 1 (single board) or 2 (tulip + whyred) are supported" % len(blobs))
 open(dst + '/Image.gz', 'wb').write(d[:len(d) - len(tail)])
-open(dst + '/kernel.dtb', 'wb').write(tail)
+open(dst + '/kernel.dtb', 'wb').write(blobs[0])
+if len(blobs) == 2:
+    open(dst + '/kernel.dtb.2', 'wb').write(blobs[1])
+    print("combined kernel: 2 DTBs appended (%d + %d bytes)" % (len(blobs[0]), len(blobs[1])))
 PY
+}
+split_image "$img" "$Z"
+if [ -f "$Z/kernel.dtb.2" ]; then
+  dev=${dev:-tulip twolip whyred}
+  devname=${devname:-Redmi Note 6 Pro / Note 5 Pro (Tulip + Whyred)}
+fi
 
 # anykernel.sh from this repo
 sed -e "s|@KERNEL_STRING@|$name|" "$here/anykernel.sh" > "$Z/anykernel.sh"

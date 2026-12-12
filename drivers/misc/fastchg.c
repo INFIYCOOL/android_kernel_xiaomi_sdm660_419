@@ -21,6 +21,7 @@
  *   1 - Force faster charge
 */
 
+#include <linux/xiaomi_board.h>
 #include <linux/kobject.h>
 #include <linux/sysfs.h>
 #include <linux/fastchg.h>
@@ -77,6 +78,12 @@ static struct kobject *force_fast_charge_kobj;
 int force_fast_charge_init(void)
 {
 	int force_fast_charge_retval;
+
+#if IS_ENABLED(CONFIG_MACH_XIAOMI_TULIP) && IS_ENABLED(CONFIG_MACH_XIAOMI_WHYRED)
+	/* combined tulip + whyred kernel: tulip never had this on by default */
+	if (board_is_tulip())
+		force_fast_charge = 0;
+#endif
 
 	force_fast_charge_kobj = kobject_create_and_add("fast_charge", kernel_kobj);
 	if (!force_fast_charge_kobj) {
