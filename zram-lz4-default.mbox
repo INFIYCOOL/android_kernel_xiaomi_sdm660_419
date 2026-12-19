@@ -1,0 +1,60 @@
+From ea7a9059e8d310ba1fb1767b81f9bae01c840bf8 Mon Sep 17 00:00:00 2001
+From: INFIYCOOL <infiycool@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 09:48:21 +0000
+Subject: [PATCH] defconfig: make lz4 the default zram compressor (was zstd)
+
+Optional speed-over-capacity choice. On the Kryo 260 / Cortex-A53 cores of
+the sdm660 a page is compressed and decompressed by the CPU on every swap
+out and swap in; lz4 (with the armv8 assembly already in lib/lz4/lz4armv8)
+costs far fewer cycles per page than zstd, at the price of a lower
+compression ratio, so zram holds less data for the same size. Pick this for
+3-4 GB phones that swap constantly and feel stalls; keep zstd if you would
+rather hold more apps in memory.
+
+The compressor can still be changed at runtime through
+/sys/block/zram0/comp_algorithm before the size is set.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01V4h61oVKui2KgdpvzkbzJ9
+---
+ arch/arm64/configs/vendor/bouquet-perf_defconfig | 4 ++--
+ arch/arm64/configs/vendor/tulip-perf_defconfig   | 4 ++--
+ arch/arm64/configs/vendor/whyred-perf_defconfig  | 4 ++--
+ 3 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm64/configs/vendor/bouquet-perf_defconfig b/arch/arm64/configs/vendor/bouquet-perf_defconfig
+index 7811f4d1a82d..2db1f97f432d 100644
+--- a/arch/arm64/configs/vendor/bouquet-perf_defconfig
++++ b/arch/arm64/configs/vendor/bouquet-perf_defconfig
+@@ -876,4 +876,4 @@ CONFIG_CRYPTO_ZSTD=y
+ # CONFIG_CRYPTO_LZ4HC is not set
+-CONFIG_ZRAM_DEF_COMP_ZSTD=y
+-# CONFIG_ZRAM_DEF_COMP_LZ4 is not set
++# CONFIG_ZRAM_DEF_COMP_ZSTD is not set
++CONFIG_ZRAM_DEF_COMP_LZ4=y
+ CONFIG_TCP_CONG_BBR=y
+diff --git a/arch/arm64/configs/vendor/tulip-perf_defconfig b/arch/arm64/configs/vendor/tulip-perf_defconfig
+index 3953fbd961fd..19237bf1ee80 100644
+--- a/arch/arm64/configs/vendor/tulip-perf_defconfig
++++ b/arch/arm64/configs/vendor/tulip-perf_defconfig
+@@ -876,4 +876,4 @@ CONFIG_CRYPTO_ZSTD=y
+ # CONFIG_CRYPTO_LZ4HC is not set
+-CONFIG_ZRAM_DEF_COMP_ZSTD=y
+-# CONFIG_ZRAM_DEF_COMP_LZ4 is not set
++# CONFIG_ZRAM_DEF_COMP_ZSTD is not set
++CONFIG_ZRAM_DEF_COMP_LZ4=y
+ CONFIG_TCP_CONG_BBR=y
+diff --git a/arch/arm64/configs/vendor/whyred-perf_defconfig b/arch/arm64/configs/vendor/whyred-perf_defconfig
+index edb0dcf941ad..d4d2ef57602c 100644
+--- a/arch/arm64/configs/vendor/whyred-perf_defconfig
++++ b/arch/arm64/configs/vendor/whyred-perf_defconfig
+@@ -877,4 +877,4 @@ CONFIG_CRYPTO_ZSTD=y
+ # CONFIG_CRYPTO_LZ4HC is not set
+-CONFIG_ZRAM_DEF_COMP_ZSTD=y
+-# CONFIG_ZRAM_DEF_COMP_LZ4 is not set
++# CONFIG_ZRAM_DEF_COMP_ZSTD is not set
++CONFIG_ZRAM_DEF_COMP_LZ4=y
+ CONFIG_TCP_CONG_BBR=y
+-- 
+2.43.0
+
