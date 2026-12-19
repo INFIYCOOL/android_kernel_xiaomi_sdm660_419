@@ -1,0 +1,86 @@
+From 2394fd0b0d15e99873ac95cf71e72fbad188ca43 Mon Sep 17 00:00:00 2001
+From: Mark-PK Tsai <mark-pk.tsai@mediatek.com>
+Date: Sat, 7 Oct 2023 15:05:53 +0800
+Subject: [PATCH 1/2] zram: use copy_page for full page copy
+
+Some architectures, such as arm, have implemented optimized copy_page for
+full page copying.
+
+Replace the full page memcpy with copy_page to take advantage of the
+optimization.
+
+Link: https://lkml.kernel.org/r/20231007070554.8657-1-mark-pk.tsai@mediatek.com
+Signed-off-by: Mark-PK Tsai <mark-pk.tsai@mediatek.com>
+Reviewed-by: Sergey Senozhatsky <senozhatsky@chromium.org>
+Cc: AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+Cc: Jens Axboe <axboe@kernel.dk>
+Cc: Matthias Brugger <matthias.bgg@gmail.com>
+Cc: Minchan Kim <minchan@kernel.org>
+Cc: YJ Chiang <yj.chiang@mediatek.com>
+Signed-off-by: Andrew Morton <akpm@linux-foundation.org>
+(cherry picked from commit 491d8fb291829b0dceff0ba833d34ed9ff26035e)
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01V4h61oVKui2KgdpvzkbzJ9
+---
+ drivers/block/zram/zram_drv.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/block/zram/zram_drv.c b/drivers/block/zram/zram_drv.c
+index 3891d37ac364..575630178034 100644
+--- a/drivers/block/zram/zram_drv.c
++++ b/drivers/block/zram/zram_drv.c
+@@ -1430,7 +1430,7 @@ static int zram_read_from_zspool(struct zram *zram, struct page *page,
+ 	src = zs_map_object(zram->mem_pool, handle, ZS_MM_RO);
+ 	if (size == PAGE_SIZE) {
+ 		dst = kmap_atomic(page);
+-		memcpy(dst, src, PAGE_SIZE);
++		copy_page(dst, src);
+ 		kunmap_atomic(dst);
+ 		ret = 0;
+ 	} else {
+-- 
+2.43.0
+
+
+From 11484d068e2b8d1b92e63e7c8358f55d656b60b2 Mon Sep 17 00:00:00 2001
+From: Mark-PK Tsai <mark-pk.tsai@mediatek.com>
+Date: Fri, 6 Oct 2023 14:02:40 +0800
+Subject: [PATCH 2/2] zsmalloc: use copy_page for full page copy
+
+Some architectures have implemented optimized copy_page for full page
+copying, such as arm.
+
+On my arm platform, use the copy_page helper for single page copying is
+about 10 percent faster than memcpy.
+
+Link: https://lkml.kernel.org/r/20231006060245.7411-1-mark-pk.tsai@mediatek.com
+Signed-off-by: Mark-PK Tsai <mark-pk.tsai@mediatek.com>
+Reviewed-by: Sergey Senozhatsky <senozhatsky@chromium.org>
+Cc: AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+Cc: Matthias Brugger <matthias.bgg@gmail.com>
+Cc: Minchan Kim <minchan@kernel.org>
+Cc: YJ Chiang <yj.chiang@mediatek.com>
+Signed-off-by: Andrew Morton <akpm@linux-foundation.org>
+(cherry picked from commit 0ccf5584d6a30fa4c58e71a011e74c9364b74b5c)
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01V4h61oVKui2KgdpvzkbzJ9
+---
+ mm/zsmalloc.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/mm/zsmalloc.c b/mm/zsmalloc.c
+index 1af8ade138a2..0d7c04f670fc 100644
+--- a/mm/zsmalloc.c
++++ b/mm/zsmalloc.c
+@@ -1887,7 +1887,7 @@ static int zs_page_migrate(struct address_space *mapping, struct page *newpage,
+ 	 * Here, any user cannot access all objects in the zspage so let's move.
+ 	 */
+ 	d_addr = kmap_atomic(newpage);
+-	memcpy(d_addr, s_addr, PAGE_SIZE);
++	copy_page(d_addr, s_addr);
+ 	kunmap_atomic(d_addr);
+ 
+ 	for (addr = s_addr + offset; addr < s_addr + PAGE_SIZE;
+-- 
+2.43.0
+
