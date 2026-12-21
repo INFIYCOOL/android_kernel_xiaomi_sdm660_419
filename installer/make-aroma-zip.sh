@@ -160,6 +160,11 @@ snip = 'setvar("ram_code", resexec("ram_gb.sh"));\n'
 snip += 'setvar("zram_known", "0");\n'
 snip += 'setvar("ram_txt", "?");\n'
 snip += 'setvar("half_txt", "?");\n'
+# Which size starts selected: 1GB until the RAM class is known, then the
+# Recommended one (set below). Flags are the "selected" argument of the items.
+snip += 'setvar("zdef_1", "1");\n'
+for n in range(2, 8):
+    snip += 'setvar("zdef_%d", "0");\n' % n
 for g in range(1, 17):
     snip += ('if cmp(getvar("ram_code"), "==", "%d") then\n'
              '  setvar("zram_known", "1");\n'
@@ -167,7 +172,7 @@ for g in range(1, 17):
              '  setvar("half_txt", "%s");\n'
              'endif;\n') % (g + 10, g, half(g))
 snip += 'if cmp(getvar("zram_known"), "==", "1") then\n'
-snip += ('  setvar("s_zram_note", getvar("s_zram_note") + "\\n\\nThis phone has " + getvar("ram_txt") + "GB RAM, so half of it is " + getvar("half_txt") + ". Sizes above that are marked and may lag.");\n')
+snip += ('  setvar("s_zram_note", getvar("s_zram_note") + "\\n\\nThis phone has " + getvar("ram_txt") + "GB RAM, so half of it is " + getvar("half_txt") + ". Sizes above that are marked and may lag. The best size for this phone is tagged Recommended.");\n')
 # Reset = kernel default: 2 GB, but never more than half of RAM (only matters on 3 GB).
 snip += ('  setvar("s_zram_s7", "Reset (Kernel default: 2GB, limited to half of your " + getvar("ram_txt") + "GB RAM = " + getvar("half_txt") + ")");\n'
          '  if cmp(getvar("ram_code"), ">=", "14") then\n'
@@ -179,7 +184,33 @@ for n in range(2, 7):
     snip += ('  if cmp(getvar("ram_code"), "<", "%d") then\n'
              '    setvar("s_zram_s%d", "%dGB (More than half of your " + getvar("ram_txt") + "GB RAM, may lag)");\n'
              '  endif;\n') % (2 * n + 10, n, n)
+# Best size = half of this phone's RAM: the option that equals it when half is a
+# whole number of GB (4 GB phone -> 2GB, 6 GB -> 3GB, 8 GB -> 4GB). When half is
+# not whole (3 GB phone -> 1.5GB) no size matches, and "Reset" is the best choice
+# because the kernel default (2GB) is capped at half of RAM, i.e. exactly 1.5GB.
+for g in range(2, 17):
+    if g % 2 == 0:
+        n = g // 2
+        if n > 6:
+            continue
+        label = '"%dGB (Recommended: half of your %dGB RAM)"' % (n, g)
+        var = 's_zram_s%d' % n
+    else:
+        label = '"Reset (Recommended: kernel default, capped at half of your %dGB RAM = %s)"' % (g, half(g))
+        var = 's_zram_s7'
+    zdef = var.replace('s_zram_s', 'zdef_')
+    snip += ('  if cmp(getvar("ram_code"), "==", "%d") then\n'
+             '    setvar("%s", %s);\n'
+             '    setvar("zdef_1", "0");\n'
+             '    setvar("%s", "1");\n'
+             '  endif;\n') % (g + 10, var, label, zdef)
 snip += 'endif;\n'
+# The zram selectbox takes its per-item "selected" flag from the zdef_ variables.
+import re
+for n in range(1, 8):
+    s, k = re.subn(r'(getvar\("s_zram_s%d"\), "", )[01]' % n, r'\1getvar("zdef_%d")' % n, s)
+    if k != 1:
+        sys.exit("zram selectbox item %d not found exactly once" % n)
 open(p, "w").write(s.replace(marker, "\n" + snip + marker))
 PYEOF
 
