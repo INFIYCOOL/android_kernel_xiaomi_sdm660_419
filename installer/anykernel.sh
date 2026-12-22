@@ -103,6 +103,14 @@ ecpu_uv_level=$(aroma_get_value ecpu_uv_level);    ecpu_uv_level=${ecpu_uv_level
 pcpu_uv_level=$(aroma_get_value pcpu_uv_level);    pcpu_uv_level=${pcpu_uv_level:-1}
 energy_model=$(aroma_get_value energy_model);      energy_model=${energy_model:-1}
 
+# The oc tables of models 2 and 4 stop at 2.2 GHz, so with the 2.4 GHz CPU option
+# their non-oc fallback would describe a slower CPU than the one that runs.
+if [ "$cpu_oc" -eq 2 ]; then
+  case "$energy_model" in
+    2|4) abort "! Use the built-in energy model (option 1) with the 2.4 GHz CPU overclock." ;;
+  esac
+fi
+
 # EAS energy model (1 = the one built into this kernel's dtb)
 fdt_patch_files=""
 case "$energy_model" in
