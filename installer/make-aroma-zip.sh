@@ -50,6 +50,12 @@ done
 # Codenames that may flash every zip, in addition to the build's own devices.
 EXTRA_DEVICES=${EXTRA_DEVICES-bouquet}
 
+# codenames end up in a shell word list and in anykernel.sh; keep them plain
+for t in $dev $EXTRA_DEVICES; do
+  case "$t" in *[!A-Za-z0-9_-]*|"") echo "bad device codename: $t" >&2; exit 2;; esac
+done
+case "$devname" in *[\"\\\&\|\$\`]*|*$'\n'*) echo "-D must not contain \" \\ & | \$ \` or newlines" >&2; exit 2;; esac
+
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 
 if [ -z "$base" ]; then
