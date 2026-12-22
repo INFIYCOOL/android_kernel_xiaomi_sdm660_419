@@ -96,7 +96,8 @@ jobs:
           fi
           mkdir -p "$HOME/toolchains/neutron-clang"
           cd "$HOME/toolchains/neutron-clang"
-          curl -fsSLo antman https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
+          # pinned commit: a moving branch would run whatever it contains at build time
+          curl -fsSLo antman https://raw.githubusercontent.com/Neutron-Toolchains/antman/0b32c45e3ad83a953b4bc3fd2feb4ad3cc87c1e8/antman
           chmod +x antman
           if [ -n "$NEUTRON_TAG" ]; then ./antman -S="$NEUTRON_TAG"; else ./antman -S; fi
           # Older runner glibc/libstdc++ than the toolchain was built with:
@@ -157,7 +158,10 @@ jobs:
             wayne*)    DEVICES="wayne jasmine_sprout" ;;
             *)         DEVICES="" ;;
           esac
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
+          # pinned commit, not the default branch head
+          git init -q ak3
+          git -C ak3 fetch -q --depth=1 https://github.com/osm0sis/AnyKernel3 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          git -C ak3 checkout -q FETCH_HEAD
           rm -rf ak3/.git ak3/.github ak3/README.md ak3/modules ak3/patch ak3/ramdisk
           cp "out/arch/arm64/boot/$IMG" ak3/
           {
@@ -214,8 +218,17 @@ jobs:
           set -euo pipefail
           SHA=$(git rev-parse --short HEAD)
           AROMA_ZIP="${ZIP%.zip}-aroma.zip"
+          # The generator's default gate is tulip/twolip only, so name the devices
+          # this defconfig is for (a whyred zip must not reject whyred).
+          case "$DEFCONFIG" in
+            bouquet*) AROMA_DEV="tulip twolip whyred"; AROMA_NAME="Redmi Note 6 Pro / Note 5 Pro (Tulip + Whyred)" ;;
+            tulip*)   AROMA_DEV="tulip twolip";        AROMA_NAME="Redmi Note 6 Pro (Tulip)" ;;
+            whyred*)  AROMA_DEV="whyred";              AROMA_NAME="Redmi Note 5 Pro (Whyred)" ;;
+            *) echo "no Aroma device set for $DEFCONFIG" >&2; exit 1 ;;
+          esac
           bash installer/make-aroma-zip.sh -i "out/arch/arm64/boot/$IMG" \
-            -o "$AROMA_ZIP" -n "SanKernel ${DEFCONFIG} ${SHA}"
+            -o "$AROMA_ZIP" -n "SanKernel ${DEFCONFIG} ${SHA}" \
+            -d "$AROMA_DEV" -D "$AROMA_NAME"
           echo "AROMA_ZIP=$AROMA_ZIP" >> "$GITHUB_ENV"
 
       - name: Upload build
