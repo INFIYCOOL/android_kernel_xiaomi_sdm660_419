@@ -45,7 +45,7 @@ static int set_cpu_freq(struct cpufreq_policy *policy, unsigned int new_freq,
 {
 	int ret = 0;
 	struct cpufreq_freqs freqs;
-	unsigned long rate;
+	long rounded;
 
 	freqs.old = policy->cur;
 	freqs.new = new_freq;
@@ -54,9 +54,13 @@ static int set_cpu_freq(struct cpufreq_policy *policy, unsigned int new_freq,
 	trace_cpu_frequency_switch_start(freqs.old, freqs.new, policy->cpu);
 	cpufreq_freq_transition_begin(policy, &freqs);
 
-	rate = new_freq * 1000;
-	rate = clk_round_rate(cpu_clk[policy->cpu], rate);
-	ret = clk_set_rate(cpu_clk[policy->cpu], rate);
+	/* clk_round_rate() returns a negative errno, do not hand that to clk_set_rate() */
+	rounded = clk_round_rate(cpu_clk[policy->cpu],
+				 (unsigned long)new_freq * 1000);
+	if (rounded < 0)
+		ret = rounded;
+	else
+		ret = clk_set_rate(cpu_clk[policy->cpu], rounded);
 	cpufreq_freq_transition_end(policy, &freqs, ret);
 	if (!ret) {
 		arch_set_freq_scale(policy->related_cpus, new_freq,
