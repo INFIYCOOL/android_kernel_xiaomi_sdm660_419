@@ -648,8 +648,7 @@ static int clk_osm_determine_rate(struct clk_hw *hw,
 
 	req->rate = rrate;
 
-	pr_debug("%s: rate %lu, rrate %ld, Rate max %ld\n", __func__, rate,
-						rrate, hw->init->rate_max[i]);
+	pr_debug("%s: rate %lu, rrate %lu\n", __func__, rate, rrate);
 
 	return 0;
 }
@@ -915,6 +914,10 @@ static int clk_osm_get_lut(struct platform_device *pdev,
 	}
 
 	num_rows = total_elems / NUM_FIELDS;
+	if (!num_rows) {
+		dev_err(&pdev->dev, "empty %s\n", prop_name);
+		return -EINVAL;
+	}
 
 	fmax_temp = kcalloc(num_rows, sizeof(unsigned long),
 					GFP_KERNEL);
@@ -922,8 +925,10 @@ static int clk_osm_get_lut(struct platform_device *pdev,
 		return -ENOMEM;
 
 	array = kzalloc(prop_len, GFP_KERNEL);
-	if (!array)
-		return -ENOMEM;
+	if (!array) {
+		rc = -ENOMEM;
+		goto exit;
+	}
 
 	rc = of_property_read_u32_array(of, prop_name, array, total_elems);
 	if (rc) {
@@ -936,7 +941,8 @@ static int clk_osm_get_lut(struct platform_device *pdev,
 	if (c->num_entries > OSM_TABLE_SIZE) {
 		pr_err("LUT entries %d exceed maximum size %d\n",
 		       c->num_entries, OSM_TABLE_SIZE);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto exit;
 	}
 
 	for (i = 0, j = 0, k = 0; j < OSM_TABLE_SIZE; j++) {
@@ -1002,7 +1008,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 	if (rc) {
 		dev_err(&pdev->dev, "unable to find qcom,l-val-base property, rc=%d\n",
 			rc);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto out_free_array;
 	}
 
 	pwrcl_clk.l_val_base = array[pwrcl_clk.cluster_num];
@@ -1013,7 +1020,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 	if (rc) {
 		dev_err(&pdev->dev, "unable to find qcom,apcs-itm-present property, rc=%d\n",
 			rc);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto out_free_array;
 	}
 
 	pwrcl_clk.apcs_itm_present = array[pwrcl_clk.cluster_num];
@@ -1024,7 +1032,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 	if (rc) {
 		dev_err(&pdev->dev, "unable to find qcom,apcs-cfg-rcgr property, rc=%d\n",
 			rc);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto out_free_array;
 	}
 
 	pwrcl_clk.apcs_cfg_rcgr = array[pwrcl_clk.cluster_num];
@@ -1035,7 +1044,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 	if (rc) {
 		dev_err(&pdev->dev, "unable to find qcom,apcs-cmd-rcgr property, rc=%d\n",
 			rc);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto out_free_array;
 	}
 
 	pwrcl_clk.apcs_cmd_rcgr = array[pwrcl_clk.cluster_num];
@@ -1046,7 +1056,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 	if (rc) {
 		dev_err(&pdev->dev, "unable to find qcom,apcs-pll-user-ctl property, rc=%d\n",
 			rc);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto out_free_array;
 	}
 
 	pwrcl_clk.apcs_pll_user_ctl = array[pwrcl_clk.cluster_num];
@@ -1057,7 +1068,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 	if (rc) {
 		dev_err(&pdev->dev, "unable to find qcom,apm-mode-ctl property, rc=%d\n",
 			rc);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto out_free_array;
 	}
 
 	pwrcl_clk.apm_mode_ctl = array[pwrcl_clk.cluster_num];
@@ -1068,7 +1080,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 	if (rc) {
 		dev_err(&pdev->dev, "unable to find qcom,apm-ctrl-status property, rc=%d\n",
 			rc);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto out_free_array;
 	}
 
 	pwrcl_clk.apm_ctrl_status = array[pwrcl_clk.cluster_num];
@@ -1092,7 +1105,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 		if (rc) {
 			dev_err(&pdev->dev, "unable to find qcom,acdtd-val property, rc=%d\n",
 				rc);
-			return -EINVAL;
+			rc = -EINVAL;
+			goto out_free_array;
 		}
 
 		pwrcl_clk.acd_td = array[pwrcl_clk.cluster_num];
@@ -1103,7 +1117,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 		if (rc) {
 			dev_err(&pdev->dev, "unable to find qcom,acdcr-val property, rc=%d\n",
 				rc);
-			return -EINVAL;
+			rc = -EINVAL;
+			goto out_free_array;
 		}
 
 		pwrcl_clk.acd_cr = array[pwrcl_clk.cluster_num];
@@ -1114,7 +1129,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 		if (rc) {
 			dev_err(&pdev->dev, "unable to find qcom,acdsscr-val property, rc=%d\n",
 				rc);
-			return -EINVAL;
+			rc = -EINVAL;
+			goto out_free_array;
 		}
 
 		pwrcl_clk.acd_sscr = array[pwrcl_clk.cluster_num];
@@ -1125,7 +1141,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 		if (rc) {
 			dev_err(&pdev->dev, "unable to find qcom,acdextint0-val property, rc=%d\n",
 				rc);
-			return -EINVAL;
+			rc = -EINVAL;
+			goto out_free_array;
 		}
 
 		pwrcl_clk.acd_extint0_cfg = array[pwrcl_clk.cluster_num];
@@ -1136,7 +1153,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 		if (rc) {
 			dev_err(&pdev->dev, "unable to find qcom,acdextint1-val property, rc=%d\n",
 				rc);
-			return -EINVAL;
+			rc = -EINVAL;
+			goto out_free_array;
 		}
 
 		pwrcl_clk.acd_extint1_cfg = array[pwrcl_clk.cluster_num];
@@ -1147,7 +1165,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 		if (rc) {
 			dev_err(&pdev->dev, "unable to find qcom,acdautoxfer-val property, rc=%d\n",
 				rc);
-			return -EINVAL;
+			rc = -EINVAL;
+			goto out_free_array;
 		}
 
 		pwrcl_clk.acd_autoxfer_ctl = array[pwrcl_clk.cluster_num];
@@ -1159,7 +1178,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 	if (rc) {
 		dev_err(&pdev->dev, "unable to find qcom,xo-clk-rate property, rc=%d\n",
 			rc);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto out_free_array;
 	}
 
 	perfcl_clk.xo_clk_rate = pwrcl_clk.xo_clk_rate;
@@ -1169,7 +1189,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 	if (rc) {
 		dev_err(&pdev->dev, "unable to find qcom,osm-clk-rate property, rc=%d\n",
 			rc);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto out_free_array;
 	}
 	perfcl_clk.osm_clk_rate = pwrcl_clk.osm_clk_rate;
 
@@ -1178,7 +1199,8 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 	if (rc) {
 		dev_err(&pdev->dev, "unable to find qcom,cc-reads property, rc=%d\n",
 			rc);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto out_free_array;
 	}
 	perfcl_clk.cycle_counter_reads = pwrcl_clk.cycle_counter_reads;
 
@@ -1262,6 +1284,10 @@ static int clk_osm_parse_dt_configs(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
+	return rc;
+
+out_free_array:
+	kfree(array);
 	return rc;
 }
 
