@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build an Aroma-based flashable zip (CPU/GPU OC, UC, UV/OV, zram size,
+# Build an AROMA-Next flashable zip (CPU/GPU OC, UC, UV/OV, zram size,
 # EAS energy model) for Tulip from a normal Image.gz-dtb.
 #
 #   installer/make-aroma-zip.sh -i out/arch/arm64/boot/Image.gz-dtb \
@@ -14,32 +14,33 @@
 # codename(s); without it the zip is built for tulip/twolip. Every zip also
 # accepts $EXTRA_DEVICES (bouquet) on top of its own codenames.
 #
-# The Aroma binary, theme, fonts and the aarch32 fdtput come from San-Kernel's
-# public Veil Tulip release (pinned by sha256 below), so no binary blobs live
-# in this repo. Our own anykernel.sh replaces his, and his splash/branding is
-# dropped. Needs: bash, curl (unless -b), unzip, zip, python3, sha256sum.
+# The AnyKernel3 backend, aroma-config and the aarch32 fdtput come from San-Kernel's
+# public Veil Tulip release, and the menu engine from AROMA-Next (both pinned by
+# sha256 below), so no binary blobs live in this repo. Our own anykernel.sh
+# replaces his, and his splash/branding is dropped. Needs: bash, curl (unless -b), unzip, zip, python3, sha256sum.
 set -euo pipefail
 
 BASE_URL="https://github.com/user-why-red/san_kernel_releases/releases/download/veil-r1.1.104/San-Kernel-Veil-R1.1.104-Tulip.zip"
 BASE_SHA256="95bfe4ec1406d43ae099e8d75017eb6cc938636f9f99a83e420c038e18ccd99e"
 
-# Optional installer engine (-E ani): AROMA-Next-Installer (Apache-2.0, Miustone),
-# a fork of Aroma with the same aroma-config language. Only the engine, themes and
-# fonts come from it; the flash step stays our AnyKernel3 backend and the zram size
+# AROMA-Next-Installer (Apache-2.0, Miustone) is a fork of Aroma with the same
+# aroma-config language. Only the engine, themes and fonts come from it; the
+# flash step stays our AnyKernel3 backend and the zram size
 # still goes to the kernel command line. Pinned release, so nothing else is fetched.
 ANI_URL="https://github.com/Miustone/AROMA-Next-Installer/releases/download/V26.12-RC7/AROMA-Next-Installer.zip"
 ANI_SHA256="dec8080ec738758422dd5e5f8af1f2d0581f247b57f00ef38f531c73f1fa399e"
 
 here=$(cd "$(dirname "$0")" && pwd)
-img="" out="" name="" ver="" base="" dev="" devname="" engine="aroma" ani_zip=""
+img="" out="" name="" ver="" base="" dev="" devname="" ani_zip=""
 while getopts "i:o:n:v:b:d:D:E:A:" o; do
   case $o in
     i) img=$OPTARG;; o) out=$OPTARG;; n) name=$OPTARG;; v) ver=$OPTARG;; b) base=$OPTARG;;
-    d) dev=$OPTARG;; D) devname=$OPTARG;; E) engine=$OPTARG;; A) ani_zip=$OPTARG;;
-    *) echo "usage: $0 -i Image.gz-dtb -o out.zip -n name [-v version] [-b base.zip] [-d codenames] [-D display-name] [-E aroma|ani [-A ani.zip]]" >&2; exit 2;;
+    d) dev=$OPTARG;; D) devname=$OPTARG;; A) ani_zip=$OPTARG;;
+    # AROMA-Next is the only engine; -E ani is still accepted for old callers
+    E) [ "$OPTARG" = ani ] || { echo "only the AROMA-Next engine (-E ani) is supported" >&2; exit 2; };;
+    *) echo "usage: $0 -i Image.gz-dtb -o out.zip -n name [-v version] [-b base.zip] [-d codenames] [-D display-name] [-A ani.zip]" >&2; exit 2;;
   esac
 done
-case "$engine" in aroma|ani) ;; *) echo "-E must be aroma or ani" >&2; exit 2;; esac
 [ -f "${img:-}" ] && [ -n "${out:-}" ] && [ -n "${name:-}" ] || { echo "need -i (existing file), -o and -n" >&2; exit 2; }
 ver=${ver:-$name}
 # these end up inside sed replacement text and Aroma/edify strings
@@ -77,29 +78,27 @@ cp -a "$B/tools/." "$Z/tools/"
 cp -a "$B/fdt_patches" "$Z/fdt_patches"
 chmod 755 "$Z/META-INF/com/google/android/update-binary" "$Z/META-INF/com/google/android/update-binary-installer"
 
-# -E ani: swap the Aroma engine for AROMA-Next. update-binary becomes its
-# dispatcher (arm64/arm32 static binaries, volume-key fallback when the display
-# cannot start), and its themes and fonts replace San's. Our update-binary-installer
-# (the AnyKernel3 backend), aroma-config and the English/Indonesian language files stay.
-if [ "$engine" = ani ]; then
-  ani=${ani_zip:-$work/ani.zip}
-  [ -f "$ani" ] || curl -fsSL --retry 3 -o "$ani" "$ANI_URL"
-  echo "$ANI_SHA256  $ani" | sha256sum -c - >/dev/null || { echo "AROMA-Next zip sha256 mismatch" >&2; exit 1; }
-  mkdir "$work/ani"
-  unzip -q "$ani" -d "$work/ani"
-  A=$work/ani/META-INF/com/google/android
-  D=$Z/META-INF/com/google/android
-  cp -a "$A/update-binary" "$D/update-binary"
-  rm -rf "$D/bin"; cp -a "$A/bin" "$D/bin"
-  chmod 755 "$D/update-binary" "$D"/bin/*
-  for d in themes ttf sounds; do
-    rm -rf "$D/aroma/$d"
-    cp -a "$A/aroma/$d" "$D/aroma/$d"
-  done
-  cp -a "$A"/aroma/langs/*.lang.json "$D/aroma/langs/"
-  cp "$A/aroma/license.txt" "$Z/LICENSE-AROMA.txt"
-  cp "$here/ANI-LICENSE.txt" "$Z/LICENSE-AROMA-Next.txt"
-fi
+# Installer engine: AROMA-Next. update-binary is its dispatcher (arm64/arm32
+# static binaries, volume-key fallback when the display cannot start), and its
+# themes and fonts replace San's. Our update-binary-installer (the AnyKernel3
+# backend), aroma-config and the English/Indonesian language files stay.
+ani=${ani_zip:-$work/ani.zip}
+[ -f "$ani" ] || curl -fsSL --retry 3 -o "$ani" "$ANI_URL"
+echo "$ANI_SHA256  $ani" | sha256sum -c - >/dev/null || { echo "AROMA-Next zip sha256 mismatch" >&2; exit 1; }
+mkdir "$work/ani"
+unzip -q "$ani" -d "$work/ani"
+A=$work/ani/META-INF/com/google/android
+D=$Z/META-INF/com/google/android
+cp -a "$A/update-binary" "$D/update-binary"
+rm -rf "$D/bin"; cp -a "$A/bin" "$D/bin"
+chmod 755 "$D/update-binary" "$D"/bin/*
+for d in themes ttf sounds; do
+  rm -rf "$D/aroma/$d"
+  cp -a "$A/aroma/$d" "$D/aroma/$d"
+done
+cp -a "$A"/aroma/langs/*.lang.json "$D/aroma/langs/"
+cp "$A/aroma/license.txt" "$Z/LICENSE-AROMA.txt"
+cp "$here/ANI-LICENSE.txt" "$Z/LICENSE-AROMA-Next.txt"
 
 # Split Image.gz-dtb into Image.gz + kernel.dtb (+ kernel.dtb.2). gzip stops at
 # its own trailer; whatever follows is the appended DTB data: one blob for a
@@ -152,14 +151,12 @@ sed -i \
   -e "s|^ini_set(\"kernel_author\".*|ini_set(\"kernel_author\",           \"INFIYOP\");|" \
   -e "s|^ini_set(\"kernel_date\".*|ini_set(\"kernel_date\",             \"$(date -u +%Y.%m.%d)\");|" \
   -e '/splash(/d' -e '/setvar("random_num"/d' "$cfg"
-if [ "$engine" = ani ]; then
-  # AROMA-Next has no "default" theme and no pixel font; use its own (same calls as its sample config)
-  sed -i \
-    -e 's|^fontresload("0".*|fontresload("0", "ttf/GoogleSans-Regular.ttf;ttf/Roboto-Regular.ttf;", "12");|' \
-    -e 's|^fontresload("1".*|fontresload("1", "ttf/GoogleSans-Regular.ttf;ttf/Roboto-Regular.ttf;", "14");|' \
-    -e 's|^theme("default");|theme("amoled");|' "$cfg"
-  grep -q '^theme("amoled");' "$cfg" && grep -q 'GoogleSans' "$cfg" || { echo "theme/font lines not found in aroma-config" >&2; exit 1; }
-fi
+# AROMA-Next has no "default" theme and no pixel font; use its own (same calls as its sample config)
+sed -i \
+  -e 's|^fontresload("0".*|fontresload("0", "ttf/GoogleSans-Regular.ttf;ttf/Roboto-Regular.ttf;", "12");|' \
+  -e 's|^fontresload("1".*|fontresload("1", "ttf/GoogleSans-Regular.ttf;ttf/Roboto-Regular.ttf;", "14");|' \
+  -e 's|^theme("default");|theme("amoled");|' "$cfg"
+grep -q '^theme("amoled");' "$cfg" && grep -q 'GoogleSans' "$cfg" || { echo "theme/font lines not found in aroma-config" >&2; exit 1; }
 # zram labels. An explicit choice (1-6 GB) is honoured exactly as chosen: the
 # kernel's half-of-RAM limit only applies to the default ("Reset"), so the plain
 # size labels must not talk about half of RAM. San's "Recommended/Overkill" tags
@@ -311,11 +308,8 @@ cat > "$Z/README.txt" <<EOF
 $name
 Installer flow and fdt patches: San-Kernel by @user_why_red (thanks Panda Kernel).
 AROMA Installer by amarullz. AnyKernel3 by osm0sis.
+Installer engine: AROMA-Next-Installer by Miustone (Apache-2.0), see LICENSE-AROMA-Next.txt.
 EOF
-if [ "$engine" = ani ]; then
-  echo "Installer engine: AROMA-Next-Installer by Miustone (Apache-2.0), see LICENSE-AROMA-Next.txt." >> "$Z/README.txt"
-fi
-
 mkdir -p "$(dirname "$out")"
 out_abs=$(cd "$(dirname "$out")" && pwd)/$(basename "$out")
 rm -f "$out_abs"
