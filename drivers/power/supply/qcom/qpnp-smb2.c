@@ -2698,6 +2698,7 @@ static int lct_unregister_powermanager(struct smb_charger *chg)
 {
 #if defined(CONFIG_FB)
 	fb_unregister_client(&chg->notifier);
+	cancel_work_sync(&chg->fb_notify_work);
 #endif
 	return 0;
 }
