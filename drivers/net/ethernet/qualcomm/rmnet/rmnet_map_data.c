@@ -436,6 +436,9 @@ struct sk_buff *rmnet_map_deaggregate(struct sk_buff *skb,
 		memcpy(skbn->data, data, packet_len);
 	}
 
+	/* MAP commands are handled before the endpoint sets skb->dev */
+	skbn->dev = skb->dev;
+
 	pskb_pull(skb, packet_len);
 
 	return skbn;
