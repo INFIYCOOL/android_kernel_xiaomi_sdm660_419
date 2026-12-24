@@ -1746,14 +1746,14 @@ static DEVICE_ATTR_RO(board_sensor);
 static ssize_t board_sensor_temp_show(struct device *dev,
 				      struct device_attribute *attr, char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, board_sensor_temp);
+	return snprintf(buf, PAGE_SIZE, "%s", board_sensor_temp);
 }
 
 static ssize_t board_sensor_temp_store(struct device *dev,
 				       struct device_attribute *attr,
 				       const char *buf, size_t len)
 {
-	snprintf(board_sensor_temp, sizeof(board_sensor_temp), buf);
+	strlcpy(board_sensor_temp, buf, sizeof(board_sensor_temp));
 
 	return len;
 }
