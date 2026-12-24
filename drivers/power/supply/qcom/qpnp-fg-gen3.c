@@ -625,6 +625,11 @@ static int fg_get_battery_temp(struct fg_dev *fg, int *val)
 	*val = DIV_ROUND_CLOSEST((temp - 273*4) * 10, 4);
 #ifdef CONFIG_MACH_LONGCHEER
 	/*
+	 * Xiaomi's cold correction. As in their kernel, it works on the
+	 * temperature rounded to whole degrees, in deciDegC.
+	 */
+	temp = (DIV_ROUND_CLOSEST(temp, 4) - 273) * 10;
+	/*
 	 * tulip starts correcting at -40, whyred at -80.  The extra tulip
 	 * cases (-50..-80) cannot match when the threshold is -80, so one
 	 * switch serves both boards.
@@ -671,15 +676,22 @@ static int fg_get_battery_temp(struct fg_dev *fg, int *val)
 			temp -= 50;
 			break;
 		};
+		*val = temp;
 	}
 
 #ifdef CONFIG_MACH_XIAOMI_TULIP
+	/*
+	 * With the RRADC hung, use the board thermistor less 3 degC as the
+	 * battery temperature. The zone reports milliDegC. Keep the fuel
+	 * gauge value if it cannot be read.
+	 */
 	if (board_is_tulip() && rradc_die) {
-		quiet_them = thermal_zone_get_zone_by_name("quiet_therm");
-		if (quiet_them)
-			rc = thermal_zone_get_temp(quiet_them, &temp);
-		temp = (temp - 3) * 10;
-		pr_debug("LCT USE QUIET_THERM AS BATTERY TEMP \n");
+		quiet_them = thermal_zone_get_zone_by_name("quiet-therm-adc");
+		if (!IS_ERR(quiet_them) &&
+		    !thermal_zone_get_temp(quiet_them, &temp)) {
+			*val = (temp - 3000) / 100;
+			pr_debug("LCT USE QUIET_THERM AS BATTERY TEMP \n");
+		}
 	}
 #endif
 #endif
