@@ -253,12 +253,10 @@ obj-$(CONFIG_KSU) += kernelsu.o
 # in sync with the manager build that is paired with this kernel.
 REPO_NAME   := KazeSU
 KSU_UPSTREAM_COMMIT := 6b9209f5d76b38c5f91ac28fa151c9736ec0da09
-# 4060 = commit count of tag v1.0.1, i.e. the released manager APK. The UAPI
-# headers are byte-identical between v1.0.1 and the vendored commit, so the
-# release manager and this kernel speak the same ABI; the number only has to
-# match what the manager computes for its own build.
-KSU_UPSTREAM_COUNT  := 4060
-VERSION_TAG := 1.0.1
+# 4422 = commit count of tag v1.0.2, which is the vendored commit itself, so
+# the kernel reports the same number as the released v1.0.2 manager.
+KSU_UPSTREAM_COUNT  := 4422
+VERSION_TAG := 1.0.2
 KSU_VERSION := $(shell expr 30000 + $(KSU_UPSTREAM_COUNT) + 996)
 KSU_VERSION_FULL := v$(VERSION_TAG)-$(shell echo $(KSU_UPSTREAM_COMMIT) | cut -c1-8)@4.19-vendored
 

@@ -20,7 +20,7 @@ Local changes for the 4.19 (sdm660) tree, all in `kernel/`:
 The kernel is built with CONFIG_KSU_MANUAL_HOOK=y; the call sites live in
 fs/exec.c, fs/open.c, fs/stat.c and kernel/reboot.c.
 
-Version: pinned to commit count 4060 (tag v1.0.1, the released manager) =>
-KSU_VERSION 35056. uapi/*.h are byte-identical between v1.0.1 and the vendored
-commit 6b9209f5. The pinned manager signature is KazeSU's release key
+Version: the vendored commit is tag v1.0.2 (commit count 4422) =>
+KSU_VERSION 35418. uapi/*.h are unchanged from v1.0.1, so that manager still
+speaks the same ABI. The pinned manager signature is KazeSU's release key
 (Kbuild: KSU_EXPECTED_SIZE/HASH), package com.kazesu.manager.
