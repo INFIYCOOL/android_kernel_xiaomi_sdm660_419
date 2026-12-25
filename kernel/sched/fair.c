@@ -810,8 +810,14 @@ static inline u64 calc_delta_fair_bore(u64 delta, struct sched_entity *se)
 	if (!entity_is_task(se))
 		return delta;
 	score = bore_apply_score(task_of(se));
+	/*
+	 * One score step costs as much as one nice level (about 1.25x), so the
+	 * table is indexed from nice 0. A score of 0 charges plain vruntime.
+	 */
 	if (score)
-		delta = mul_u64_u32_shr(delta, sched_prio_to_wmult[score], 22);
+		delta = mul_u64_u32_shr(delta,
+			sched_prio_to_wmult[min_t(u32, NICE_WIDTH / 2 + score,
+						  NICE_WIDTH - 1)], 22);
 	return delta;
 }
 
@@ -8775,30 +8781,10 @@ static unsigned long wakeup_gran(struct sched_entity *se)
  *  w(c, s3) =  1
  *
  */
-static void bore_wakeup_backstep(s64 *vdiff, struct sched_entity *se)
-{
-	struct task_struct *p;
-	u64 delta_exec, scaled;
-	u8 score;
-
-	if (!bore_enabled() || !entity_is_task(se))
-		return;
-	p = task_of(se);
-	score = bore_apply_score(p);
-	if (!score)
-		return;
-
-	delta_exec = se->sum_exec_runtime - se->prev_sum_exec_runtime;
-	scaled = mul_u64_u32_shr(delta_exec, sched_prio_to_wmult[score], 22);
-	*vdiff += (s64)delta_exec - (s64)scaled;
-}
-
 static int
 wakeup_preempt_entity(struct sched_entity *curr, struct sched_entity *se)
 {
 	s64 gran, vdiff = curr->vruntime - se->vruntime;
-
-	bore_wakeup_backstep(&vdiff, curr);
 
 	if (vdiff <= 0)
 		return -1;
