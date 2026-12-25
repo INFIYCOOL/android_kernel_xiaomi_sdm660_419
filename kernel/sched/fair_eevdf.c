@@ -50,21 +50,13 @@ static inline void avg_vruntime_update(struct cfs_rq *cfs_rq, s64 delta)
  * @skip_in_tree: skip is currently inside the stored sum. curr is not in
  *                that sum; it is added here unless it is @skip.
  */
-static u64 avg_vruntime_skip(struct cfs_rq *cfs_rq, struct sched_entity *skip,
-			     bool skip_in_tree)
+static u64 avg_vruntime(struct cfs_rq *cfs_rq)
 {
 	struct sched_entity *curr = cfs_rq->curr;
 	s64 avg = cfs_rq->avg_vruntime;
 	long load = cfs_rq->avg_load;
 
-	if (skip && skip != curr && skip_in_tree) {
-		unsigned long weight = scale_load_down(skip->load.weight);
-
-		avg -= entity_key(cfs_rq, skip) * weight;
-		load -= weight;
-	}
-
-	if (curr && curr->on_rq && curr != skip) {
+	if (curr && curr->on_rq) {
 		unsigned long weight = scale_load_down(curr->load.weight);
 
 		avg += entity_key(cfs_rq, curr) * weight;
@@ -80,11 +72,6 @@ static u64 avg_vruntime_skip(struct cfs_rq *cfs_rq, struct sched_entity *skip,
 	}
 
 	return cfs_rq->min_vruntime + avg;
-}
-
-static u64 avg_vruntime(struct cfs_rq *cfs_rq)
-{
-	return avg_vruntime_skip(cfs_rq, NULL, false);
 }
 
 static int vruntime_eligible(struct cfs_rq *cfs_rq, u64 vruntime)
@@ -124,10 +111,12 @@ static s64 entity_lag(u64 avruntime, struct sched_entity *se)
 
 static void update_entity_lag(struct cfs_rq *cfs_rq, struct sched_entity *se)
 {
-	bool in_tree = se != cfs_rq->curr;
-
 	WARN_ON_ONCE(!se->on_rq);
-	se->vlag = entity_lag(avg_vruntime_skip(cfs_rq, se, in_tree), se);
+	/*
+	 * The average includes se itself: eevdf_place_entity() scales the lag
+	 * up by (load + weight) / load, which assumes exactly that.
+	 */
+	se->vlag = entity_lag(avg_vruntime(cfs_rq), se);
 }
 
 static void eevdf_update_slice(struct cfs_rq *cfs_rq, struct sched_entity *se)
