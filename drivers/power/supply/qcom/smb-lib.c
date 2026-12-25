@@ -2236,17 +2236,17 @@ int lct_set_prop_input_suspend(struct smb_charger *chg,
 	int rc = 0;
 	union power_supply_propval pval = {0, };
 
-	pr_err("[%s] val=%d\n", __func__, val->intval);
+	pr_info("[%s] val=%d\n", __func__, val->intval);
 	if (val->intval) {
 		pval.intval = 0;
-		smblib_set_prop_input_suspend(chg, &pval);
+		rc = smblib_set_prop_input_suspend(chg, &pval);
 	} else {
 		pval.intval = 1;
 		chg->pl_psy =  power_supply_get_by_name("parallel");
 		if (chg->pl_psy)
 			power_supply_set_property(chg->pl_psy,
 					POWER_SUPPLY_PROP_INPUT_SUSPEND, &pval);
-		smblib_set_prop_input_suspend(chg, &pval);
+		rc = smblib_set_prop_input_suspend(chg, &pval);
 	}
 	power_supply_changed(chg->batt_psy);
 	return rc;
