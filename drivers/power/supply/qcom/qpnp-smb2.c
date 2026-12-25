@@ -1128,7 +1128,9 @@ static int smb2_batt_get_prop(struct power_supply *psy,
 	switch (psp) {
 #ifdef CONFIG_MACH_LONGCHEER
 	case POWER_SUPPLY_PROP_CHARGING_ENABLED:
-		val->intval = chg->charging_enabled;
+		/* A 0mA user vote is what suspends the input */
+		val->intval = get_client_vote(chg->usb_icl_votable,
+					      USER_VOTER) != 0;
 		break;
 #endif
 	case POWER_SUPPLY_PROP_STATUS:
