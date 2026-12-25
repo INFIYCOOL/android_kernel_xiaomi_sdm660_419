@@ -3033,7 +3033,8 @@ static int smblib_handle_usb_current(struct smb_charger *chg,
 #ifdef CONFIG_FORCE_FAST_CHARGE
 	if (force_fast_charge > 0 &&
 			chg->real_charger_type == POWER_SUPPLY_TYPE_USB) {
-		if (usb_current > 0 && usb_current < USBIN_500MA)
+		/* 25mA or less is a suspend request and has to stay one */
+		if (usb_current > USBIN_25MA && usb_current < USBIN_500MA)
 			usb_current = USBIN_500MA;
 		else if (usb_current >= USBIN_500MA)
 			usb_current = USBIN_900MA;
