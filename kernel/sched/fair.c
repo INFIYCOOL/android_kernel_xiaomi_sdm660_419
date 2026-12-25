@@ -3093,15 +3093,10 @@ static void reweight_entity(struct cfs_rq *cfs_rq, struct sched_entity *se,
 		{
 			u64 avruntime;
 
-			/*
-			 * se must not be part of the average it is reweighted
-			 * against. Non-current entities are removed from the
-			 * tree first; current is not in the stored sum and
-			 * avg_vruntime_skip() does not add it back.
-			 */
+			/* Lag is measured against an average that includes se */
+			avruntime = avg_vruntime(cfs_rq);
 			if (cfs_rq->curr != se)
 				__dequeue_entity(cfs_rq, se);
-			avruntime = avg_vruntime_skip(cfs_rq, se, false);
 			reweight_eevdf(se, avruntime, weight);
 		}
 #endif
