@@ -652,7 +652,7 @@ static int cpuidle_register_cpu(struct cpuidle_driver *drv,
 	ret = cpuidle_register_driver(drv);
 	if (ret) {
 		pr_err("Failed to register cpuidle driver %d\n", ret);
-		goto failed_driver_register;
+		return ret;
 	}
 
 	for_each_cpu(cpu, mask) {
@@ -663,20 +663,38 @@ static int cpuidle_register_cpu(struct cpuidle_driver *drv,
 		if (ret) {
 			pr_err("Failed to register cpuidle driver for cpu:%u\n",
 					cpu);
-			goto failed_driver_register;
+			goto failed_device_register;
 		}
 	}
 	return ret;
-failed_driver_register:
+failed_device_register:
+	/* The core skips devices that never registered */
 	for_each_cpu(cpu, mask)
-		cpuidle_unregister_driver(drv);
+		cpuidle_unregister_device(&per_cpu(cpuidle_dev, cpu));
+	cpuidle_unregister_driver(drv);
 	return ret;
+}
+
+static void cpuidle_unregister_cpu(struct cpuidle_driver *drv,
+		struct cpumask *mask)
+{
+	int cpu;
+
+	for_each_cpu(cpu, mask)
+		cpuidle_unregister_device(&per_cpu(cpuidle_dev, cpu));
+	cpuidle_unregister_driver(drv);
 }
 #else
 static int cpuidle_register_cpu(struct cpuidle_driver *drv,
 		struct  cpumask *mask)
 {
 	return cpuidle_register(drv, NULL);
+}
+
+static void cpuidle_unregister_cpu(struct cpuidle_driver *drv,
+		struct cpumask *mask)
+{
+	cpuidle_unregister(drv);
 }
 #endif
 
@@ -755,10 +773,37 @@ static int cluster_cpuidle_register(struct lpm_cluster *cl)
 
 		if (ret) {
 			kfree(lpm_cpu->drv);
-			return -ENOMEM;
+			lpm_cpu->drv = NULL;
+			return ret;
 		}
 	}
 	return 0;
+}
+
+/*
+ * Undo cluster_cpuidle_register(), including a partial one. The structures
+ * are devm memory that goes away when the probe fails, so nothing may keep
+ * pointing at them.
+ */
+static void cluster_cpuidle_unregister(struct lpm_cluster *cl)
+{
+	struct lpm_cluster *n;
+	struct lpm_cpu *lpm_cpu;
+	unsigned int cpu;
+
+	list_for_each_entry(n, &cl->child, list)
+		cluster_cpuidle_unregister(n);
+
+	list_for_each_entry(lpm_cpu, &cl->cpu, list) {
+		if (lpm_cpu->drv) {
+			cpuidle_unregister_cpu(lpm_cpu->drv,
+					       &lpm_cpu->related_cpus);
+			kfree(lpm_cpu->drv);
+			lpm_cpu->drv = NULL;
+		}
+		for_each_cpu(cpu, &lpm_cpu->related_cpus)
+			per_cpu(cpu_lpm, cpu) = NULL;
+	}
 }
 
 /**
@@ -912,45 +957,39 @@ static int lpm_probe(struct platform_device *pdev)
 	if (print_parsed_dt)
 		cluster_dt_walkthrough(lpm_root_node);
 
-	/*
-	 * Register hotplug notifier before broadcast time to ensure there
-	 * to prevent race where a broadcast timer might not be setup on for a
-	 * core.  BUG in existing code but no known issues possibly because of
-	 * how late lpm_levels gets initialized.
-	 */
-	suspend_set_ops(&lpm_suspend_ops);
-	s2idle_set_ops(&lpm_s2idle_ops);
-
 	register_cluster_lpm_stats(lpm_root_node, NULL);
 
 	ret = cluster_cpuidle_register(lpm_root_node);
-	put_online_cpus();
 	if (ret) {
 		pr_err("Failed to register with cpuidle framework\n");
 		goto failed;
 	}
 
-	ret = cpuhp_setup_state(CPUHP_AP_QCOM_SLEEP_STARTING,
+	/* CPU hotplug stays locked out until the callbacks are in place */
+	ret = cpuhp_setup_state_cpuslocked(CPUHP_AP_QCOM_SLEEP_STARTING,
 			"AP_QCOM_SLEEP_STARTING",
 			lpm_starting_cpu, lpm_dying_cpu);
 	if (ret)
 		goto failed;
+	put_online_cpus();
 
+	suspend_set_ops(&lpm_suspend_ops);
+	s2idle_set_ops(&lpm_s2idle_ops);
+
+	/*
+	 * The per-level sysfs nodes are only for tuning. Failing the probe
+	 * over them would free the data the idle states are already using.
+	 */
 	module_kobj = kset_find_obj(module_kset, KBUILD_MODNAME);
-	if (!module_kobj) {
+	if (!module_kobj)
 		pr_err("Cannot find kobject for module %s\n", KBUILD_MODNAME);
-		ret = -ENOENT;
-		goto failed;
-	}
-
-	ret = create_cluster_lvl_nodes(lpm_root_node, module_kobj);
-	if (ret) {
+	else if (create_cluster_lvl_nodes(lpm_root_node, module_kobj))
 		pr_err("Failed to create cluster level nodes\n");
-		goto failed;
-	}
 
 	return 0;
 failed:
+	cluster_cpuidle_unregister(lpm_root_node);
+	put_online_cpus();
 	free_cluster_node(lpm_root_node);
 	lpm_root_node = NULL;
 	return ret;
