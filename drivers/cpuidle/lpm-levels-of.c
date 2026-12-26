@@ -392,8 +392,14 @@ static int parse_power_params(struct device_node *dn, struct power_params *pwr)
 static int parse_cluster_level(struct device_node *dn,
 			       struct lpm_cluster *cluster)
 {
-	struct lpm_cluster_level *level = &cluster->levels[cluster->nlevels];
+	struct lpm_cluster_level *level;
 	int ret = -ENOMEM;
+
+	if (cluster->nlevels >= NR_LPM_LEVELS) {
+		pr_err("Too many cluster levels, limit is %d\n", NR_LPM_LEVELS);
+		return -E2BIG;
+	}
+	level = &cluster->levels[cluster->nlevels];
 
 	ret = of_property_read_string(dn, "label", &level->level_name);
 	if (ret) {
@@ -490,8 +496,15 @@ static int parse_cpu(struct device_node *node, struct lpm_cpu *cpu)
 	int ret, i;
 
 	for_each_child_of_node(node, n) {
-		struct lpm_cpu_level *l = &cpu->levels[cpu->nlevels];
+		struct lpm_cpu_level *l;
 
+		if (cpu->nlevels >= NR_LPM_LEVELS) {
+			pr_err("Too many cpu levels, limit is %d\n",
+			       NR_LPM_LEVELS);
+			of_node_put(n);
+			return -E2BIG;
+		}
+		l = &cpu->levels[cpu->nlevels];
 		cpu->nlevels++;
 
 		ret = parse_cpu_mode(n, l);
@@ -595,7 +608,7 @@ struct lpm_cluster *parse_cluster(struct device_node *node,
 
 	c = devm_kcalloc(&lpm_pdev->dev, 1, sizeof(*c), GFP_KERNEL);
 	if (!c)
-		return ERR_PTR(-ENOMEM);
+		return NULL;
 
 	ret = parse_cluster_params(node, c);
 	if (ret)
