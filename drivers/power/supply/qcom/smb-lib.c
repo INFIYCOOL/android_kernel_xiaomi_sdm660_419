@@ -2230,6 +2230,25 @@ int smblib_set_prop_batt_status(struct smb_charger *chg,
 }
 
 #ifdef CONFIG_MACH_LONGCHEER
+/* power_supply_get_by_name() takes a reference, so give it back here */
+static void lct_set_parallel_input_suspend(struct smb_charger *chg, int suspend)
+{
+	union power_supply_propval pval = {suspend, };
+	struct power_supply *psy;
+	int rc;
+
+	psy = power_supply_get_by_name("parallel");
+	if (!psy)
+		return;
+
+	rc = power_supply_set_property(psy, POWER_SUPPLY_PROP_INPUT_SUSPEND,
+				       &pval);
+	if (rc < 0)
+		smblib_err(chg, "Couldn't set parallel input suspend=%d rc=%d\n",
+			   suspend, rc);
+	power_supply_put(psy);
+}
+
 int lct_set_prop_input_suspend(struct smb_charger *chg,
 			       const union power_supply_propval *val)
 {
@@ -2242,10 +2261,7 @@ int lct_set_prop_input_suspend(struct smb_charger *chg,
 		rc = smblib_set_prop_input_suspend(chg, &pval);
 	} else {
 		pval.intval = 1;
-		chg->pl_psy =  power_supply_get_by_name("parallel");
-		if (chg->pl_psy)
-			power_supply_set_property(chg->pl_psy,
-					POWER_SUPPLY_PROP_INPUT_SUSPEND, &pval);
+		lct_set_parallel_input_suspend(chg, 1);
 		rc = smblib_set_prop_input_suspend(chg, &pval);
 	}
 	power_supply_changed(chg->batt_psy);
@@ -3931,9 +3947,6 @@ void smblib_usb_plugin_locked(struct smb_charger *chg)
 	bool vbus_rising;
 	struct smb_irq_data *data;
 	struct storm_watch *wdata;
-#ifdef CONFIG_MACH_LONGCHEER
-	union power_supply_propval pval = {1, };
-#endif
 
 	rc = smblib_read(chg, USBIN_BASE + INT_RT_STS_OFFSET, &stat);
 	if (rc < 0) {
@@ -3959,10 +3972,7 @@ void smblib_usb_plugin_locked(struct smb_charger *chg)
 		if (chg->fcc_stepper_enable)
 			vote(chg->fcc_votable, FCC_STEPPER_VOTER, false, 0);
 #ifdef CONFIG_MACH_LONGCHEER
-		chg->pl_psy =  power_supply_get_by_name("parallel");
-		if (chg->pl_psy)
-			power_supply_set_property(chg->pl_psy,
-					POWER_SUPPLY_PROP_INPUT_SUSPEND, &pval);
+		lct_set_parallel_input_suspend(chg, 1);
 #endif
 		/* Schedule work to enable parallel charger */
 		vote(chg->awake_votable, PL_DELAY_VOTER, true, 0);
