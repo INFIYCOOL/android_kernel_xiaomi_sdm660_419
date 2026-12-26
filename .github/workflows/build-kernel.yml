@@ -32,7 +32,7 @@ name: build-kernel
       neutron_tag:
         description: "Neutron clang release tag (empty = latest)"
         required: false
-        default: ""
+        default: "06092026"
         type: string
       release:
         description: "Publish the zip as a GitHub (pre-)release"
