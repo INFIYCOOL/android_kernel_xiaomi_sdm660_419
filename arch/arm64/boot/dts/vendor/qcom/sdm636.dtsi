@@ -105,6 +105,33 @@
 
 &thermal_zones {
 	/delete-node/ cdsp-usr;
+
+	/*
+	 * sdm660-thermal.dtsi lets the 50 degC skin trip take cpu4 to state 5,
+	 * which on these frequency tables is the lowest step, 1113 MHz. Stop
+	 * at state 3 (1747 MHz on the overclocked table) and keep the lowest
+	 * steps for a hotter trip.
+	 */
+	quiet-therm-step {
+		trips {
+			gold_hot_trip: gold-hot-trip {
+				temperature = <56000>;
+				hysteresis = <0>;
+				type = "passive";
+			};
+		};
+
+		cooling-maps {
+			skin_cpu4 {
+				cooling-device = <&CPU4 THERMAL_NO_LIMIT 3>;
+			};
+
+			skin_cpu4_hot {
+				trip = <&gold_hot_trip>;
+				cooling-device = <&CPU4 4 5>;
+			};
+		};
+	};
 };
 
 /* GPU overrides */
