@@ -107,10 +107,11 @@
 	/delete-node/ cdsp-usr;
 
 	/*
-	 * sdm660-thermal.dtsi lets the 50 degC skin trip take cpu4 to state 5,
-	 * which on these frequency tables is the lowest step, 1113 MHz. Stop
-	 * at state 3 (1747 MHz on the overclocked table) and keep the lowest
-	 * steps for a hotter trip.
+	 * sdm660-thermal.dtsi lets the 50 degC skin trip take cpu4 to the
+	 * lowest step, 1113 MHz. Stop two steps above it, which is 1747 MHz
+	 * on the stock and both overclocked tables, and leave the last two
+	 * steps to a hotter trip. Counted from the bottom because the tables
+	 * have different lengths.
 	 */
 	quiet-therm-step {
 		trips {
@@ -123,12 +124,16 @@
 
 		cooling-maps {
 			skin_cpu4 {
-				cooling-device = <&CPU4 THERMAL_NO_LIMIT 3>;
+				cooling-device =
+					<&CPU4 THERMAL_NO_LIMIT
+						(THERMAL_MAX_LIMIT-2)>;
 			};
 
 			skin_cpu4_hot {
 				trip = <&gold_hot_trip>;
-				cooling-device = <&CPU4 4 5>;
+				cooling-device =
+					<&CPU4 THERMAL_NO_LIMIT
+						THERMAL_NO_LIMIT>;
 			};
 		};
 	};
