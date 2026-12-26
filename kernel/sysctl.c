@@ -233,6 +233,12 @@ static int sysctl_sched_lib_name_handler(struct ctl_table *table, int write,
                                          void __user *buffer, size_t *lenp,
                                          loff_t *ppos)
 {
+    /*
+     * Writes are accepted and dropped. A read must say it has nothing,
+     * or it returns the full buffer size forever and never hits EOF.
+     */
+    if (!write)
+        *lenp = 0;
     return 0;
 }
 
